@@ -1,0 +1,13 @@
+logs
+target
+classes
+
+.idea
+.idea_modules
+.classpath
+.project
+.settings
+.local
+*.keystore
+.bsp
+.DS_Store

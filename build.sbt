@@ -1,0 +1,191 @@
+import sbt.Keys.*
+
+lazy val projectName = "owe"
+
+lazy val projectOrganization = "io.github.sndnv"
+
+ThisBuild / organization := projectOrganization
+ThisBuild / licenses     := Seq("Apache-2.0" -> uri("http://www.apache.org/licenses/LICENSE-2.0"))
+ThisBuild / scalaVersion := "3.9.0"
+
+ThisBuild / coverageMinimumStmtTotal   := 100
+ThisBuild / coverageMinimumBranchTotal := 100
+ThisBuild / coverageFailOnMinimum      := true
+
+ThisBuild / licenseCheckAllow    := Seq(LicenseCategory.Apache, LicenseCategory.MIT, LicenseCategory.BSD)
+ThisBuild / licenseDepExclusions := { case DepModuleInfo(`projectOrganization`, _, _) => true }
+
+lazy val versions = (
+  scalapbJson = "0.12.3",
+  jackson = "2.23.0",
+  scalaTest = "3.2.20",
+  archUnit = "1.5.1",
+  jdk = "25"
+)
+
+lazy val root = Project(id = projectName, base = file("."))
+  .aggregate(
+    engineApi,
+    simCore,
+    engineRuntime,
+    protocol,
+    transportLoopback,
+    transportWs,
+    assetCodecs,
+    converters,
+    gameTestbed,
+    gameAquila,
+    gameBenu,
+    frontendDebugWeb,
+    app,
+    bench,
+    determinismLint,
+    architectureTests
+  )
+
+lazy val engineApi = Project(id = "engine-api", base = file("./modules/engine-api"))
+  .settings(commonSettings)
+  .settings(lintedWith(simulationWarts))
+
+lazy val simCore = Project(id = "sim-core", base = file("./modules/sim-core"))
+  .settings(commonSettings)
+  .settings(lintedWith(simulationWarts ++ simCoreWarts))
+  .dependsOn(engineApi)
+
+lazy val engineRuntime = Project(id = "engine-runtime", base = file("./modules/engine-runtime"))
+  .settings(commonSettings)
+  .dependsOn(simCore)
+
+lazy val protocol = Project(id = "protocol", base = file("./modules/protocol"))
+  .settings(commonSettings)
+  .settings(
+    libraryDependencies ++= Seq(
+      "com.thesamet.scalapb"      %% "scalapb-json4s"   % versions.scalapbJson,
+      "com.fasterxml.jackson.core" % "jackson-databind" % versions.jackson
+    ),
+    Compile / PB.targets  := Seq(
+      scalapb.gen(flatPackage = true) -> (Compile / sourceManaged).value / "scalapb"
+    ),
+    scalacOptions += "-Wconf:src=.*/src_managed/.*:s",
+    coverageExcludedFiles := ".*/src_managed/.*"
+  )
+
+lazy val transportLoopback = Project(id = "transport-loopback", base = file("./modules/transport-loopback"))
+  .settings(commonSettings)
+
+lazy val transportWs = Project(id = "transport-ws", base = file("./modules/transport-ws"))
+  .settings(commonSettings)
+
+lazy val assetCodecs = Project(id = "asset-codecs", base = file("./modules/asset-codecs"))
+  .settings(commonSettings)
+
+lazy val converters = Project(id = "converters", base = file("./modules/converters"))
+  .settings(commonSettings)
+
+lazy val gameTestbed = Project(id = "game-testbed", base = file("./modules/game-testbed"))
+  .settings(commonSettings)
+  .settings(lintedWith(simulationWarts))
+  .dependsOn(engineApi)
+
+lazy val gameAquila = Project(id = "game-aquila", base = file("./modules/game-aquila"))
+  .settings(commonSettings)
+  .settings(lintedWith(simulationWarts))
+  .dependsOn(engineApi)
+
+lazy val gameBenu = Project(id = "game-benu", base = file("./modules/game-benu"))
+  .settings(commonSettings)
+  .settings(lintedWith(simulationWarts))
+  .dependsOn(engineApi)
+
+lazy val frontendDebugWeb = Project(id = "frontend-debug-web", base = file("./modules/frontend-debug-web"))
+  .settings(
+    autoScalaLibrary := false,
+    crossPaths       := false,
+    coverageEnabled  := false
+  )
+
+lazy val app = Project(id = "app", base = file("./modules/app"))
+  .settings(commonSettings)
+
+lazy val bench = Project(id = "bench", base = file("./bench"))
+  .settings(commonSettings)
+  .settings(
+    coverageEnabled        := false,
+    licenseCheckExclusions := { case DepModuleInfo("org.openjdk.jmh", _, _) => true }
+  )
+  .enablePlugins(JmhPlugin)
+
+lazy val determinismLint = Project(id = "determinism-lint", base = file("./tools/determinism-lint"))
+  .settings(commonSettings)
+  .settings(
+    libraryDependencies ++= Seq(
+      ("org.wartremover" % "wartremover"    % Wart.PluginVersion).cross(CrossVersion.full),
+      "org.scala-lang"  %% "scala3-staging" % scalaVersion.value % Test
+    ),
+    Test / parallelExecution := false
+  )
+
+lazy val architectureTests = Project(id = "architecture-tests", base = file("./tests/architecture"))
+  .settings(commonSettings)
+  .settings(
+    libraryDependencies ++= Seq(
+      "com.tngtech.archunit" % "archunit" % versions.archUnit % Test
+    )
+  )
+  .dependsOn(
+    engineApi,
+    simCore,
+    engineRuntime,
+    protocol,
+    transportLoopback,
+    transportWs,
+    assetCodecs,
+    converters,
+    gameTestbed,
+    gameAquila,
+    gameBenu,
+    app
+  )
+
+lazy val simulationWarts =
+  Seq("FloatingPoint", "Randomness", "WallClock", "Concurrency", "HashOrderedCollections", "HostEnvironment")
+
+lazy val simCoreWarts = Seq("InputOutput")
+
+def lintedWith(warts: Seq[String]): Seq[Def.Setting[?]] = Def.settings(
+  WartRemover.dependsOnLocalProjectWarts(determinismLint),
+  wartremoverFailIfWartLoadError := true,
+  Compile / compile / wartremoverErrors ++= warts.map(wart => Wart.custom(s"io.github.sndnv.owe.lint.$wart"))
+)
+
+lazy val commonSettings = Seq(
+  Test / logBuffered := false,
+  coverageDataDir    := (Compile / classDirectory).value,
+  Compile / packageBin / mappings ~= (_.filterNot { case (_, path) =>
+    path.startsWith("scoverage-") || path.startsWith("coverage-report")
+  }),
+  libraryDependencies ++= Seq(
+    "org.scalatest" %% "scalatest" % versions.scalaTest % Test
+  ),
+  scalacOptions ++= Seq(
+    "-encoding",
+    "UTF-8",
+    "-unchecked",
+    "-deprecation",
+    "-feature",
+    "-Werror",
+    "-Wunused:all",
+    "-Wvalue-discard",
+    "-Wsafe-init",
+    "-Wshadow:all",
+    "-java-output-version",
+    versions.jdk
+  ),
+  Test / scalacOptions -= "-Wsafe-init"
+)
+
+addCommandAlias(
+  name = "validate",
+  value =
+    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
+)
