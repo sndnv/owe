@@ -10,13 +10,21 @@ import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices
 import org.scalatest.flatspec.AnyFlatSpec
 
-class ModuleBoundariesSpec extends AnyFlatSpec:
+class ModuleBoundariesSpec extends AnyFlatSpec {
   "The engine API" should "not depend on other modules" in {
     onlyDependsOn(module = "api", allowed = Seq("api")).check(classes)
   }
 
   "The simulation core" should "only depend on the engine API" in {
-    onlyDependsOn(module = "sim", allowed = Seq("sim", "api")).check(classes)
+    onlyDependsOn(module = "simulation", allowed = Seq("simulation", "api")).check(classes)
+  }
+
+  "The engine runtime" should "only depend on the simulation core, the engine API and the protocol" in {
+    onlyDependsOn(module = "runtime", allowed = Seq("runtime", "simulation", "api", "protocol")).check(classes)
+  }
+
+  "The protocol" should "not depend on other modules" in {
+    onlyDependsOn(module = "protocol", allowed = Seq("protocol")).check(classes)
   }
 
   "Game modules" should "only depend on the engine API" in {
@@ -28,7 +36,6 @@ class ModuleBoundariesSpec extends AnyFlatSpec:
       .matching(s"$root.game.(*)..")
       .should()
       .notDependOnEachOther()
-      .allowEmptyShould(true)
       .check(classes)
   }
 
@@ -42,6 +49,6 @@ class ModuleBoundariesSpec extends AnyFlatSpec:
       .resideInAPackage(s"$root.$module..")
       .should()
       .dependOnClassesThat(
-        resideInAPackage(s"$root..").and(not(resideInAnyPackage(allowed.map(p => s"$root.$p..")*)))
+        resideInAPackage(s"$root..").and(not(resideInAnyPackage(allowed.map(name => s"$root.$name..")*)))
       )
-      .allowEmptyShould(true)
+}

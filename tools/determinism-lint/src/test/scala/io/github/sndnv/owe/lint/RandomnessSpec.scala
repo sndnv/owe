@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import scala.quoted.Expr
 import scala.quoted.Quotes
 
-class RandomnessSpec extends AnyFlatSpec with Matchers:
+class RandomnessSpec extends AnyFlatSpec with Matchers {
   "A Randomness wart" should "reject scala.util.Random" in {
     errors('{ scala.util.Random.nextInt() }) shouldBe rejected
   }
@@ -54,3 +54,4 @@ class RandomnessSpec extends AnyFlatSpec with Matchers:
     WartCheck.errors(Randomness)(code)
 
   private val rejected = WartCheck.rejection(Randomness)
+}

@@ -1,0 +1,39 @@
+package io.github.sndnv.owe.runtime.verification
+
+import io.github.sndnv.owe.api.core.Tick
+import io.github.sndnv.owe.api.entity.EntityType
+import io.github.sndnv.owe.api.event.EventHandler
+import io.github.sndnv.owe.api.input.ActionHandler
+import io.github.sndnv.owe.api.module.GameModule
+import io.github.sndnv.owe.api.module.ModuleId
+import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.random.RandomPurpose
+import io.github.sndnv.owe.api.system.SimulationSystem
+import io.github.sndnv.owe.api.system.SystemStage
+import io.github.sndnv.owe.api.system.SystemView
+import io.github.sndnv.owe.game.testbed.TestbedModule
+
+final class Perturbed(base: TestbedModule, at: Tick, behavior: Option[Int] = None) extends GameModule {
+  object Perturb extends SimulationSystem[Unit](name = "perturb", stage = SystemStage.End, cadence = 1L, offset = 0L) {
+    override def compute(context: SystemView.Compute): Unit = ()
+
+    override def commit(context: SystemView.Commit, result: Unit): Unit =
+      if (context.tick == at)
+        context.foreach(base.types.City) { city =>
+          context.set(base.types.City.treasury, city, context.get(base.types.City.treasury, city) + 1L)
+        }
+  }
+
+  override val id: ModuleId = base.id
+  override val apiVersion: Int = base.apiVersion
+  override val schemaVersion: Int = base.schemaVersion
+  override val behaviorVersion: Int = behavior.getOrElse(base.behaviorVersion)
+  override val entityTypes: Seq[EntityType] = base.entityTypes
+  override val systems: Seq[SimulationSystem[?]] = base.systems :+ Perturb
+  override val eventHandlers: Seq[EventHandler] = base.eventHandlers
+  override val actionHandlers: Seq[ActionHandler] = base.actionHandlers
+  override val randomPurposes: Seq[RandomPurpose] = base.randomPurposes
+  override val migrations: Seq[ModuleMigration] = base.migrations
+
+  override def initialize(context: SystemView.Setup): Unit = base.initialize(context)
+}

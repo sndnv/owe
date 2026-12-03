@@ -2,7 +2,7 @@ package io.github.sndnv.owe.lint
 
 import scala.quoted.Quotes
 
-object HostEnvironment extends DeterminismWart:
+object HostEnvironment extends DeterminismWart {
   override def message: String =
     "host-dependent values are not allowed in simulation code; results must be identical on every machine"
 
@@ -33,3 +33,4 @@ object HostEnvironment extends DeterminismWart:
   private val forbiddenPrefixes: Seq[String] = Seq(
     "scala.util.Properties"
   )
+}

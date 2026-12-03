@@ -17,7 +17,7 @@ Early development; nothing is playable yet.
 sbt validate
 ```
 
-Runs every check: formatting, license check, compilation (warnings are errors), tests and coverage.
+Runs every check: formatting, license check, compilation (warnings are errors), mutation testing of the simulation core, tests and coverage, and benchmark compilation.
 
 ## License
 

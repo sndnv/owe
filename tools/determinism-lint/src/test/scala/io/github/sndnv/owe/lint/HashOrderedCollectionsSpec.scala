@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import scala.quoted.Expr
 import scala.quoted.Quotes
 
-class HashOrderedCollectionsSpec extends AnyFlatSpec with Matchers:
+class HashOrderedCollectionsSpec extends AnyFlatSpec with Matchers {
   "A HashOrderedCollections wart" should "reject default maps and sets" in {
     errors('{ Map(1 -> 2) }) shouldBe rejected
     errors('{ Set(1) }) shouldBe rejected
@@ -58,3 +58,4 @@ class HashOrderedCollectionsSpec extends AnyFlatSpec with Matchers:
     WartCheck.errors(HashOrderedCollections)(code)
 
   private val rejected = WartCheck.rejection(HashOrderedCollections)
+}

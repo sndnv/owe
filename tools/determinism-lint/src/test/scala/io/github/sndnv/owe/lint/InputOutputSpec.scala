@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import scala.quoted.Expr
 import scala.quoted.Quotes
 
-class InputOutputSpec extends AnyFlatSpec with Matchers:
+class InputOutputSpec extends AnyFlatSpec with Matchers {
   "An InputOutput wart" should "reject console output" in {
     errors('{ print("x") }) shouldBe rejected
     errors('{ println("x") }) shouldBe rejected
@@ -50,3 +50,4 @@ class InputOutputSpec extends AnyFlatSpec with Matchers:
     WartCheck.errors(InputOutput)(code)
 
   private val rejected = WartCheck.rejection(InputOutput)
+}

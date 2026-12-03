@@ -5,7 +5,7 @@ lazy val projectName = "owe"
 lazy val projectOrganization = "io.github.sndnv"
 
 ThisBuild / organization := projectOrganization
-ThisBuild / licenses     := Seq("Apache-2.0" -> uri("http://www.apache.org/licenses/LICENSE-2.0"))
+ThisBuild / licenses     := Seq("Apache-2.0" -> uri("https://www.apache.org/licenses/LICENSE-2.0"))
 ThisBuild / scalaVersion := "3.9.0"
 
 ThisBuild / coverageMinimumStmtTotal   := 100
@@ -20,13 +20,14 @@ lazy val versions = (
   jackson = "2.23.0",
   scalaTest = "3.2.20",
   archUnit = "1.5.1",
+  commonsRng = "1.7",
   jdk = "25"
 )
 
 lazy val root = Project(id = projectName, base = file("."))
   .aggregate(
     engineApi,
-    simCore,
+    simulationCore,
     engineRuntime,
     protocol,
     transportLoopback,
@@ -47,14 +48,23 @@ lazy val engineApi = Project(id = "engine-api", base = file("./modules/engine-ap
   .settings(commonSettings)
   .settings(lintedWith(simulationWarts))
 
-lazy val simCore = Project(id = "sim-core", base = file("./modules/sim-core"))
+lazy val simulationCore = Project(id = "simulation-core", base = file("./modules/simulation-core"))
   .settings(commonSettings)
-  .settings(lintedWith(simulationWarts ++ simCoreWarts))
+  .settings(lintedWith(simulationWarts ++ simulationCoreWarts))
+  .settings(
+    libraryDependencies ++= Seq(
+      "org.apache.commons" % "commons-rng-core" % versions.commonsRng
+    ),
+    strykerExcludedMutations := Seq("StringLiteral"),
+    strykerThresholdsHigh    := 96,
+    strykerThresholdsLow     := 96,
+    strykerThresholdsBreak   := 95
+  )
   .dependsOn(engineApi)
 
 lazy val engineRuntime = Project(id = "engine-runtime", base = file("./modules/engine-runtime"))
   .settings(commonSettings)
-  .dependsOn(simCore)
+  .dependsOn(simulationCore, protocol, gameTestbed % Test)
 
 lazy val protocol = Project(id = "protocol", base = file("./modules/protocol"))
   .settings(commonSettings)
@@ -85,7 +95,7 @@ lazy val converters = Project(id = "converters", base = file("./modules/converte
 lazy val gameTestbed = Project(id = "game-testbed", base = file("./modules/game-testbed"))
   .settings(commonSettings)
   .settings(lintedWith(simulationWarts))
-  .dependsOn(engineApi)
+  .dependsOn(engineApi, simulationCore % Test)
 
 lazy val gameAquila = Project(id = "game-aquila", base = file("./modules/game-aquila"))
   .settings(commonSettings)
@@ -113,6 +123,7 @@ lazy val bench = Project(id = "bench", base = file("./bench"))
     coverageEnabled        := false,
     licenseCheckExclusions := { case DepModuleInfo("org.openjdk.jmh", _, _) => true }
   )
+  .dependsOn(gameTestbed, simulationCore)
   .enablePlugins(JmhPlugin)
 
 lazy val determinismLint = Project(id = "determinism-lint", base = file("./tools/determinism-lint"))
@@ -134,7 +145,7 @@ lazy val architectureTests = Project(id = "architecture-tests", base = file("./t
   )
   .dependsOn(
     engineApi,
-    simCore,
+    simulationCore,
     engineRuntime,
     protocol,
     transportLoopback,
@@ -150,7 +161,7 @@ lazy val architectureTests = Project(id = "architecture-tests", base = file("./t
 lazy val simulationWarts =
   Seq("FloatingPoint", "Randomness", "WallClock", "Concurrency", "HashOrderedCollections", "HostEnvironment")
 
-lazy val simCoreWarts = Seq("InputOutput")
+lazy val simulationCoreWarts = Seq("InputOutput")
 
 def lintedWith(warts: Seq[String]): Seq[Def.Setting[?]] = Def.settings(
   WartRemover.dependsOnLocalProjectWarts(determinismLint),
@@ -178,6 +189,8 @@ lazy val commonSettings = Seq(
     "-Wvalue-discard",
     "-Wsafe-init",
     "-Wshadow:all",
+    "-no-indent",
+    "-old-syntax",
     "-java-output-version",
     versions.jdk
   ),
@@ -187,5 +200,5 @@ lazy val commonSettings = Seq(
 addCommandAlias(
   name = "validate",
   value =
-    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
+    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; simulation-core/stryker; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
 )

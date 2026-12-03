@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package io.github.sndnv.owe.protocol.replay;
+
+import "io/github/sndnv/owe/protocol/save/save.proto";
+
+message Replay {
+  io.github.sndnv.owe.protocol.save.Save initial = 1;
+  int64 end = 2;
+  repeated InputBatch batches = 3;
+  repeated string subsystems = 4;
+  repeated ChecksumRecord checksums = 5;
+}
+
+message InputBatch {
+  int64 tick = 1;
+  repeated InputRecord inputs = 2;
+}
+
+message InputRecord {
+  int32 player = 1;
+  int64 sequence = 2;
+  int32 space = 3;
+  oneof payload {
+    ModulePayload module = 4;
+  }
+}
+
+message ModulePayload {
+  string kind = 1;
+  optional int64 target = 2;
+  bytes body = 3;
+}
+
+message ChecksumRecord {
+  int64 tick = 1;
+  repeated int64 values = 2;
+}

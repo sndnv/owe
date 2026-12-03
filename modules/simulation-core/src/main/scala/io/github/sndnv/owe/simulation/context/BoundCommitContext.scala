@@ -1,0 +1,51 @@
+package io.github.sndnv.owe.simulation.context
+
+import io.github.sndnv.owe.api.core.SpaceId
+import io.github.sndnv.owe.api.core.Tick
+import io.github.sndnv.owe.api.entity.EntityId
+import io.github.sndnv.owe.api.event.Event
+import io.github.sndnv.owe.api.system.SystemView
+import io.github.sndnv.owe.simulation.log.LogSink
+import io.github.sndnv.owe.simulation.scheduling.Scheduler
+import io.github.sndnv.owe.simulation.store.EntityStore
+
+import scala.collection.mutable
+
+private[simulation] final class BoundCommitContext(
+  store: EntityStore,
+  scheduler: Scheduler,
+  commitSpace: SpaceId,
+  spawnContext: BoundSpawnContext,
+  sink: LogSink
+) extends BoundSetupContext(store, scheduler, commitSpace, spawnContext, sink)
+    with SystemView.Commit {
+  private var events: mutable.ArrayBuffer[Event] = mutable.ArrayBuffer.empty
+  private var deaths: mutable.ArrayBuffer[EntityId] = mutable.ArrayBuffer.empty
+  private var depth: Int = 1
+
+  def bind(tick: Tick, events: mutable.ArrayBuffer[Event], depth: Int, deaths: mutable.ArrayBuffer[EntityId]): Unit = {
+    bind(tick)
+    this.events = events
+    this.depth = depth
+    this.deaths = deaths
+  }
+
+  override def despawn(entity: EntityId): Unit =
+    deaths += inSpace(entity)
+
+  override def wake(entity: EntityId): Unit =
+    scheduler.notify(inSpace(entity))
+
+  override def emit(event: Event): Unit = {
+    requireBound()
+    if (depth > BoundCommitContext.MaxEventDepth)
+      throw IllegalStateException(
+        s"Event [$event] would be at depth [$depth], which exceeds the maximum of [${BoundCommitContext.MaxEventDepth}]"
+      )
+    events += event
+  }
+}
+
+private[simulation] object BoundCommitContext {
+  val MaxEventDepth: Int = 8
+}

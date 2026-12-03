@@ -1,8 +1,0 @@
-syntax = "proto3";
-
-package io.github.sndnv.owe.protocol;
-
-message Placeholder {
-  int64 id = 1;
-  string label = 2;
-}

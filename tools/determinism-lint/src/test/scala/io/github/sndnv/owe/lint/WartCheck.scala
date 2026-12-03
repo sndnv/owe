@@ -9,7 +9,7 @@ import scala.quoted.Expr
 import scala.quoted.Quotes
 import scala.quoted.staging
 
-object WartCheck:
+object WartCheck {
   private given staging.Compiler = staging.Compiler.make(getClass.getClassLoader)
 
   def rejection(wart: DeterminismWart): List[String] =
@@ -20,11 +20,13 @@ object WartCheck:
       val q = summon[Quotes]
       import q.reflect.*
       val collected = ListBuffer.empty[String]
-      val universe = new WartUniverse(onlyWarning = false, logLevel = LogLevel.Disable):
+      val universe = new WartUniverse(onlyWarning = false, logLevel = LogLevel.Disable) {
         override type Q = q.type
         override val quotes: Q = q
         override protected def onError(msg: String, pos: quotes.reflect.Position): Unit =
           collected += msg
+      }
       wart(universe).traverseTree(code.asTerm)(Symbol.spliceOwner)
       Expr(collected.toList.distinct)
     }
+}
