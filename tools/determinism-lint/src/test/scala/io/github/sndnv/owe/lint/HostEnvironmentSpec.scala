@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import scala.quoted.Expr
 import scala.quoted.Quotes
 
-class HostEnvironmentSpec extends AnyFlatSpec with Matchers:
+class HostEnvironmentSpec extends AnyFlatSpec with Matchers {
   "A HostEnvironment wart" should "reject hardware details" in {
     errors('{ Runtime.getRuntime.availableProcessors() }) shouldBe rejected
     errors('{ Runtime.getRuntime.maxMemory() }) shouldBe rejected
@@ -40,3 +40,4 @@ class HostEnvironmentSpec extends AnyFlatSpec with Matchers:
     WartCheck.errors(HostEnvironment)(code)
 
   private val rejected = WartCheck.rejection(HostEnvironment)
+}

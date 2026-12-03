@@ -2,11 +2,11 @@ package io.github.sndnv.owe.lint
 
 import scala.quoted.Quotes
 
-object HashOrderedCollections extends DeterminismWart:
+object HashOrderedCollections extends DeterminismWart {
   override def message: String =
     "collections without a defined iteration order are not allowed in simulation code; use sorted or insertion-ordered collections"
 
-  override protected def forbiddenTypes(using q: Quotes): List[q.reflect.TypeRepr] =
+  override protected def forbiddenTypes(using q: Quotes): List[q.reflect.TypeRepr] = {
     import q.reflect.*
     List(
       TypeRepr.of[scala.collection.Map[?, ?]],
@@ -14,8 +14,9 @@ object HashOrderedCollections extends DeterminismWart:
       TypeRepr.of[java.util.Map[?, ?]],
       TypeRepr.of[java.util.Set[?]]
     )
+  }
 
-  override protected def allowedTypes(using q: Quotes): List[q.reflect.TypeRepr] =
+  override protected def allowedTypes(using q: Quotes): List[q.reflect.TypeRepr] = {
     import q.reflect.*
     List(
       TypeRepr.of[scala.collection.SortedMap[?, ?]],
@@ -26,6 +27,8 @@ object HashOrderedCollections extends DeterminismWart:
       TypeRepr.of[java.util.SequencedMap[?, ?]],
       TypeRepr.of[java.util.SequencedSet[?]]
     )
+  }
 
   override protected def forbiddenName(name: String): Boolean =
     name == "java.lang.System.identityHashCode"
+}

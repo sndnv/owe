@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import scala.quoted.Expr
 import scala.quoted.Quotes
 
-class ConcurrencySpec extends AnyFlatSpec with Matchers:
+class ConcurrencySpec extends AnyFlatSpec with Matchers {
   "A Concurrency wart" should "reject scala.concurrent" in {
     errors('{ scala.concurrent.Future.unit }) shouldBe rejected
   }
@@ -50,3 +50,4 @@ class ConcurrencySpec extends AnyFlatSpec with Matchers:
     WartCheck.errors(Concurrency)(code)
 
   private val rejected = WartCheck.rejection(Concurrency)
+}

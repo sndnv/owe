@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package io.github.sndnv.owe.protocol.save;
+
+message Save {
+  SaveHeader header = 1;
+  int64 tick = 2;
+  AllocatorSection allocator = 3;
+  repeated SpaceSection spaces = 4;
+  repeated EntityTypeSection entity_types = 5;
+}
+
+message SaveHeader {
+  int32 engine_schema = 1;
+  int32 engine_behavior = 2;
+  string module = 3;
+  int32 module_schema = 4;
+  int32 module_behavior = 5;
+  bytes config_hash = 6;
+  string episode = 7;
+  int64 seed = 8;
+}
+
+message AllocatorSection {
+  repeated int32 generations = 1;
+  repeated int32 free = 2;
+}
+
+message SpaceSection {
+  int32 id = 1;
+  repeated int64 entities = 2;
+  repeated int64 wake_entities = 3;
+  repeated int64 wake_ticks = 4;
+  repeated int64 notified = 5;
+}
+
+message EntityTypeSection {
+  string name = 1;
+  repeated int64 entities = 2;
+  repeated ColumnSection columns = 3;
+}
+
+message ColumnSection {
+  string name = 1;
+  ColumnKind kind = 2;
+  repeated int32 ints = 3;
+  repeated int64 longs = 4;
+  repeated bool booleans = 5;
+}
+
+enum ColumnKind {
+  COLUMN_KIND_UNSPECIFIED = 0;
+  COLUMN_KIND_INT = 1;
+  COLUMN_KIND_FIXED = 2;
+  COLUMN_KIND_LONG = 3;
+  COLUMN_KIND_TICK = 4;
+  COLUMN_KIND_ENTITY_ID = 5;
+  COLUMN_KIND_BOOLEAN = 6;
+}

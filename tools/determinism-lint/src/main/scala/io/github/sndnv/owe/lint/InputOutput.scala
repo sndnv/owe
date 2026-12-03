@@ -2,7 +2,7 @@ package io.github.sndnv.owe.lint
 
 import scala.quoted.Quotes
 
-object InputOutput extends DeterminismWart:
+object InputOutput extends DeterminismWart {
   override def message: String =
     "I/O is not allowed in the simulation core"
 
@@ -38,3 +38,4 @@ object InputOutput extends DeterminismWart:
     "scala.sys.process.",
     "scala.Console."
   )
+}

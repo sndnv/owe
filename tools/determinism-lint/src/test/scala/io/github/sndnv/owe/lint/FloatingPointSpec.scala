@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import scala.quoted.Expr
 import scala.quoted.Quotes
 
-class FloatingPointSpec extends AnyFlatSpec with Matchers:
+class FloatingPointSpec extends AnyFlatSpec with Matchers {
   "A FloatingPoint wart" should "reject Double values" in {
     errors('{ 1.0 }) shouldBe rejected
   }
@@ -31,3 +31,4 @@ class FloatingPointSpec extends AnyFlatSpec with Matchers:
     WartCheck.errors(FloatingPoint)(code)
 
   private val rejected = WartCheck.rejection(FloatingPoint)
+}

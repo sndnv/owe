@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import scala.quoted.Expr
 import scala.quoted.Quotes
 
-class WallClockSpec extends AnyFlatSpec with Matchers:
+class WallClockSpec extends AnyFlatSpec with Matchers {
   "A WallClock wart" should "reject System.currentTimeMillis" in {
     errors('{ System.currentTimeMillis() }) shouldBe rejected
   }
@@ -38,3 +38,4 @@ class WallClockSpec extends AnyFlatSpec with Matchers:
     WartCheck.errors(WallClock)(code)
 
   private val rejected = WartCheck.rejection(WallClock)
+}

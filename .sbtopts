@@ -1,3 +1,4 @@
+--server
 -J-XX:MaxMetaspaceSize=1G
 -J-Xms1536m
 -J-Xmx1536m

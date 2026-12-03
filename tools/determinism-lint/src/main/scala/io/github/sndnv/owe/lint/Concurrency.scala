@@ -2,7 +2,7 @@ package io.github.sndnv.owe.lint
 
 import scala.quoted.Quotes
 
-object Concurrency extends DeterminismWart:
+object Concurrency extends DeterminismWart {
   override def message: String =
     "threads and concurrency are not allowed in simulation code"
 
@@ -27,3 +27,4 @@ object Concurrency extends DeterminismWart:
     "java.util.Timer",
     "java.util.Arrays.parallel"
   )
+}
