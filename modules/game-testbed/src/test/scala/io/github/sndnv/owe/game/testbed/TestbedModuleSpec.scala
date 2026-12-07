@@ -8,11 +8,14 @@ import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.entity.EntityType
 import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.input.ActionKind
+import io.github.sndnv.owe.api.input.CoreAction
 import io.github.sndnv.owe.api.input.InputAction
 import io.github.sndnv.owe.api.input.Outcome
 import io.github.sndnv.owe.api.input.Payload
 import io.github.sndnv.owe.api.input.PlayerId
 import io.github.sndnv.owe.api.log.LogLevel
+import io.github.sndnv.owe.api.map.TileCoordinate
+import io.github.sndnv.owe.api.map.TileRectangle
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.Simulation
 import io.github.sndnv.owe.simulation.SimulationSettings
@@ -87,7 +90,7 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "let homes lose residents when their access decays" in {
-    val parameters = TestbedParameters(maxAccess = 1, accessDecay = Decay.Periodic(cadence = 10L, offset = 0L), homeInterval = 5L)
+    val parameters = TestbedParameters(homeInterval = 5L, maxAccess = 1, accessDecay = Decay.Periodic(cadence = 10L, offset = 0L))
     val module = TestbedModule(clusters = 1, parameters)
     val simulation = create(module)
     import module.types.Home
@@ -116,7 +119,9 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
     import module.types.Farm
 
     val farm = simulation.inspect(space)(entities(_, Farm).head)
-    simulation.submit(Seq(TestbedActions.boost(Tick(0L), player, 1L, space, farm))).map(_.outcome) shouldBe List(Outcome.Accepted)
+    simulation
+      .submit(Seq(TestbedActions.boost(tick = Tick(0L), player = player, sequence = 1L, space = space, farm = farm)))
+      .map(_.outcome) shouldBe List(Outcome.Accepted)
 
     val observed = observe(simulation, ticks = 60)(view => (view.get(Farm.boosted, farm), view.get(Farm.stock, farm)))
 
@@ -131,7 +136,9 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
 
     val home = simulation.inspect(space)(entities(_, Home).head)
 
-    simulation.submit(Seq(TestbedActions.boost(Tick(0L), player, 1L, space, home))).map(_.outcome) shouldBe List(
+    simulation
+      .submit(Seq(TestbedActions.boost(tick = Tick(0L), player = player, sequence = 1L, space = space, farm = home)))
+      .map(_.outcome) shouldBe List(
       Outcome.Rejected(TestbedRejection.NotAFarm)
     )
   }
@@ -142,7 +149,9 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
     import module.types.City
     import module.types.Home
 
-    simulation.submit(Seq(TestbedActions.setTax(Tick(0L), player, 1L, space, percent = 10))).map(_.outcome) shouldBe List(
+    simulation
+      .submit(Seq(TestbedActions.setTax(tick = Tick(0L), player = player, sequence = 1L, space = space, percent = 10)))
+      .map(_.outcome) shouldBe List(
       Outcome.Accepted
     )
     val censuses = observe(simulation, ticks = 110) { view =>
@@ -171,7 +180,7 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
     simulation
       .submit(
         Seq(
-          TestbedActions.setTax(Tick(0L), player, 1L, space, percent = 51),
+          TestbedActions.setTax(tick = Tick(0L), player = player, sequence = 1L, space = space, percent = 51),
           input(sequence = 2L, kind = TestbedActions.SetTax, body = Seq.empty)
         )
       )
@@ -179,6 +188,22 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
       Outcome.Rejected(TestbedRejection.TaxTooHigh),
       Outcome.Rejected(TestbedRejection.Malformed)
     )
+  }
+
+  it should "reject actions without a module payload" in {
+    val module = TestbedModule(clusters = 1)
+    val simulation = create(module)
+    val core = InputAction(
+      tick = Tick(0L),
+      player = player,
+      sequence = 1L,
+      space = space,
+      payload = Payload.Core(CoreAction.Demolish(TileRectangle(origin = TileCoordinate(x = 0, y = 0), width = 1, height = 1)))
+    )
+
+    simulation.inspect(space) { view =>
+      module.actions.all.map(_.validate(view, core))
+    } shouldBe Seq(Some(TestbedRejection.Malformed), Some(TestbedRejection.Malformed), Some(TestbedRejection.Malformed))
   }
 
   it should "record population milestones" in {
@@ -227,9 +252,9 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
     simulation
       .submit(
         Seq(
-          TestbedActions.found(Tick(0L), player, 1L, space, homes = 0),
-          TestbedActions.found(Tick(0L), player, 2L, space, homes = 3),
-          TestbedActions.found(Tick(0L), player, 3L, space, homes = 3),
+          TestbedActions.found(tick = Tick(0L), player = player, sequence = 1L, space = space, homes = 0),
+          TestbedActions.found(tick = Tick(0L), player = player, sequence = 2L, space = space, homes = 3),
+          TestbedActions.found(tick = Tick(0L), player = player, sequence = 3L, space = space, homes = 3),
           input(sequence = 4L, kind = TestbedActions.Found, body = Seq(1, 2))
         )
       )
@@ -251,8 +276,8 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
         if (tick == 40)
           simulation.submit(
             Seq(
-              TestbedActions.setTax(Tick(40L), player, 1L, space, percent = 20),
-              TestbedActions.found(Tick(40L), player, 2L, space, homes = 5)
+              TestbedActions.setTax(tick = Tick(40L), player = player, sequence = 1L, space = space, percent = 20),
+              TestbedActions.found(tick = Tick(40L), player = player, sequence = 2L, space = space, homes = 5)
             )
           ): Unit
         simulation.step()
@@ -275,10 +300,10 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
         written += s"$level ${tick.value} $message"
     }
     val simulation = Simulation.create(
-      TestbedModule(clusters = 1),
+      module = TestbedModule(clusters = 1),
       seed = 11L,
-      Seq(space),
-      SimulationSettings(partitions = 1, wheelSize = 64, initialCapacity = 64, logSink = sink)
+      spaces = Seq(space),
+      settings = SimulationSettings(partitions = 1, wheelSize = 64, initialCapacity = 64, logSink = sink)
     )
 
     (0 until 60).foreach(_ => simulation.step())
@@ -296,7 +321,12 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
   private val player = PlayerId(0)
 
   private def create(module: TestbedModule, partitions: Int = 1): Simulation =
-    Simulation.create(module, seed = 11L, Seq(space), SimulationSettings(partitions, wheelSize = 64, initialCapacity = 64))
+    Simulation.create(
+      module = module,
+      seed = 11L,
+      spaces = Seq(space),
+      settings = SimulationSettings(partitions = partitions, wheelSize = 64, initialCapacity = 64)
+    )
 
   private def observe[A](simulation: Simulation, ticks: Int)(read: SystemView => A): List[A] =
     (0 until ticks).map { _ =>
@@ -311,12 +341,20 @@ class TestbedModuleSpec extends AnyFlatSpec with Matchers {
   }
 
   private def input(sequence: Long, kind: ActionKind, body: Seq[Int]): InputAction =
-    InputAction(Tick(0L), player, sequence, space, Payload.Module(kind, None, IArray.from(body.map(_.toByte))))
+    InputAction(
+      tick = Tick(0L),
+      player = player,
+      sequence = sequence,
+      space = space,
+      payload = Payload.Module(kind = kind, target = None, body = IArray.from(body.map(_.toByte)))
+    )
 
   private def snapshot(view: SystemView, types: Seq[EntityType]): List[String] =
     types.toList.flatMap { entityType =>
       entities(view, entityType).map { entity =>
-        (s"${entityType.name} ${entity.value}" :: entityType.columns.map(describe(view, _, entity)).toList).mkString(" ")
+        (s"${entityType.name} ${entity.value}" :: entityType.columns
+          .map(column => describe(view = view, column = column, entity = entity))
+          .toList).mkString(" ")
       }
     }
 

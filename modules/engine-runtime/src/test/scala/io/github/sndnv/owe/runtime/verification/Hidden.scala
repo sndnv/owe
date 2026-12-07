@@ -1,5 +1,6 @@
 package io.github.sndnv.owe.runtime.verification
 
+import io.github.sndnv.owe.api.effect.AreaEffect
 import io.github.sndnv.owe.api.entity.EntityContext
 import io.github.sndnv.owe.api.entity.EntityType
 import io.github.sndnv.owe.api.entity.Phase
@@ -8,10 +9,14 @@ import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.entity.column.ColumnWriter
 import io.github.sndnv.owe.api.event.EventHandler
 import io.github.sndnv.owe.api.input.ActionHandler
+import io.github.sndnv.owe.api.map.TileLayer
 import io.github.sndnv.owe.api.module.EngineApi
 import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.api.module.ModuleId
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.placement.PlacementCondition
+import io.github.sndnv.owe.api.placement.PlacementHandler
+import io.github.sndnv.owe.api.placement.UndoSettings
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemStage
@@ -31,7 +36,7 @@ final class Hidden extends GameModule {
 
     override def commit(context: SystemView.Commit, result: Unit): Unit = {
       commits += 1
-      context.foreach(Counter)(context.set(Counter.value, _, commits))
+      context.foreach(Counter)(counter => context.set(column = Counter.value, entity = counter, value = commits))
     }
   }
 
@@ -40,6 +45,11 @@ final class Hidden extends GameModule {
   override val schemaVersion: Int = 1
   override val behaviorVersion: Int = 1
   override val entityTypes: Seq[EntityType] = Seq(Counter)
+  override val tileLayers: Seq[TileLayer] = Seq.empty
+  override val areaEffects: Seq[AreaEffect] = Seq.empty
+  override val placementConditions: Seq[PlacementCondition] = Seq.empty
+  override val placementHandler: PlacementHandler = PlacementHandler.Free
+  override val undoSettings: UndoSettings = UndoSettings.Disabled
   override val systems: Seq[SimulationSystem[?]] = Seq(Count)
   override val eventHandlers: Seq[EventHandler] = Seq.empty
   override val actionHandlers: Seq[ActionHandler] = Seq.empty

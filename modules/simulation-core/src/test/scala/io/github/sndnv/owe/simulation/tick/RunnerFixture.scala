@@ -12,11 +12,14 @@ import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.entity.column.ColumnWriter
 import io.github.sndnv.owe.api.event.Event
 import io.github.sndnv.owe.api.event.EventHandler
+import io.github.sndnv.owe.api.map.Footprint
+import io.github.sndnv.owe.api.placement.Placement
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemStage
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.log.LogSink
+import io.github.sndnv.owe.simulation.map.MapStore
 import io.github.sndnv.owe.simulation.scheduling.Scheduler
 import io.github.sndnv.owe.simulation.store.EntityStore
 import io.github.sndnv.owe.simulation.store.EntityTypeRegistry
@@ -31,6 +34,7 @@ final class RunnerFixture(partitions: Int = 1, seed: Long = 1L) {
   var handlers: Seq[EventHandler] = Seq.empty
   var purposes: Seq[RandomPurpose] = Seq(RandomPurpose("test-purpose"), RandomPurpose("scenario"))
   var sink: LogSink = LogSink.Silent
+  var mapStore: Option[MapStore] = None
 
   abstract class Recording(typeName: String, typePhase: Phase) extends EntityType(typeName, typePhase) {
     val value: Column.OfInt = intColumn("value")
@@ -79,9 +83,23 @@ final class RunnerFixture(partitions: Int = 1, seed: Long = 1L) {
     override def update(context: EntityContext.Update): WakeRequest = WakeRequest.Never
   }
 
+  object Hut
+      extends EntityType(
+        name = "hut",
+        phase = Phase.Buildings,
+        placement = Some(Placement(Vector(Placement.Variant(Footprint.rectangle(width = 2, height = 2)))))
+      ) {
+    val value: Column.OfInt = intColumn("value")
+
+    override def update(context: EntityContext.Update): WakeRequest = {
+      trace += s"update ${context.tick.value} $name ${context.self.index}"
+      onUpdate(this, context)
+    }
+  }
+
   final class TestSystem(systemName: String, systemStage: SystemStage, systemCadence: Long = 1L, systemOffset: Long = 0L)(
     commitBody: SystemView.Commit => Unit = _ => ()
-  ) extends SimulationSystem[String](systemName, systemStage, systemCadence, systemOffset) {
+  ) extends SimulationSystem[String](name = systemName, stage = systemStage, cadence = systemCadence, offset = systemOffset) {
     override def compute(context: SystemView.Compute): String = s"$systemName@${context.tick.value}"
 
     override def commit(context: SystemView.Commit, result: String): Unit = {
@@ -100,10 +118,23 @@ final class RunnerFixture(partitions: Int = 1, seed: Long = 1L) {
   }
 
   val space: SpaceId = SpaceId(0)
-  val registry: EntityTypeRegistry = EntityTypeRegistry(Seq(Ground, Depot, Ledger, House, Shop, Walker, Silent))
+  val registry: EntityTypeRegistry = EntityTypeRegistry(Seq(Ground, Depot, Ledger, House, Shop, Walker, Silent, Hut))
   val store: EntityStore = EntityStore(registry, initialCapacity = 4)
   val scheduler: Scheduler = Scheduler(wheelSize = 8, start = Tick(0L), initialCapacity = 4)
-  lazy val runner: TickRunner = TickRunner(registry, store, scheduler, space, seed, partitions, systems, handlers, purposes, sink)
+  lazy val runner: TickRunner =
+    TickRunner(
+      registry = registry,
+      store = store,
+      scheduler = scheduler,
+      space = space,
+      seed = seed,
+      partitions = partitions,
+      systems = systems,
+      handlers = handlers,
+      purposes = purposes,
+      sink = sink,
+      mapStore = mapStore
+    )
 
   def create(entityType: EntityType, wake: WakeRequest = WakeRequest.at(Tick(0L))): EntityId = {
     val id = store.spawn(entityType, space)

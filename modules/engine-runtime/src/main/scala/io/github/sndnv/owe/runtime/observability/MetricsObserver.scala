@@ -31,7 +31,13 @@ private[runtime] final class MetricsObserver(clock: () => Long) extends TickObse
     event.tick = tick
     event.inputs = inputs
     event.commit()
-    val metrics = TickMetrics(Tick(tick), inputs, inputsNanos, stepNanos, stages.toVector)
+    val metrics = TickMetrics(
+      tick = Tick(tick),
+      inputs = inputs,
+      inputsNanos = inputsNanos,
+      stepNanos = stepNanos,
+      stages = stages.toVector
+    )
     stages.clear()
     inputs = 0
     inputsNanos = 0L
@@ -45,7 +51,7 @@ private[runtime] final class MetricsObserver(clock: () => Long) extends TickObse
   }
 
   override def finished(space: SpaceId, stage: TickStage, count: Int): Unit = {
-    stages += TickMetrics.Stage(space, stage, clock() - stageStart, count)
+    stages += TickMetrics.Stage(space = space, stage = stage, nanos = clock() - stageStart, count = count)
     stageEvent.tick = tick
     stageEvent.space = space.value
     stageEvent.stage = stage.toString

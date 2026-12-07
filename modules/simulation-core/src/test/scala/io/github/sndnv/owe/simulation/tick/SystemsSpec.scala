@@ -62,8 +62,8 @@ class SystemsSpec extends AnyFlatSpec with Matchers {
     import fixture.trace
 
     systems = Seq(
-      TestSystem("b", SystemStage.End, systemCadence = 3L, systemOffset = 1L)(),
-      TestSystem("a", SystemStage.End, systemCadence = 2L, systemOffset = 1L)()
+      TestSystem(systemName = "b", systemStage = SystemStage.End, systemCadence = 3L, systemOffset = 1L)(),
+      TestSystem(systemName = "a", systemStage = SystemStage.End, systemCadence = 2L, systemOffset = 1L)()
     )
 
     runTicks(0 until 8)
@@ -81,7 +81,7 @@ class SystemsSpec extends AnyFlatSpec with Matchers {
     val purpose = RandomPurpose("test-purpose")
     systems = Seq(
       TestSystem("first", SystemStage.End)(),
-      new SimulationSystem[(Long, Long)]("random", SystemStage.End, 1L, 0L) {
+      new SimulationSystem[(Long, Long)](name = "random", stage = SystemStage.End, cadence = 1L, offset = 0L) {
         override def compute(context: SystemView.Compute): (Long, Long) =
           (context.random(purpose).nextLong(), context.random(purpose).nextLong())
 
@@ -115,8 +115,8 @@ class SystemsSpec extends AnyFlatSpec with Matchers {
     create(Shop, WakeRequest.Never)
     scheduler.cancel(removed)
     store.despawn(removed)
-    store.set(House.value, first, 3)
-    store.set(House.value, second, 4)
+    store.set(column = House.value, id = first, value = 3)
+    store.set(column = House.value, id = second, value = 4)
 
     systems = Seq(TestSystem("census", SystemStage.End) { context =>
       val houses = mutable.ListBuffer.empty[EntityId]
@@ -149,20 +149,20 @@ class SystemsSpec extends AnyFlatSpec with Matchers {
 
     val ledger = create(Ledger, WakeRequest.Never)
     val depot = create(Depot, WakeRequest.Never)
-    store.set(Depot.count, depot, 1)
-    store.set(Depot.rate, depot, Fixed.ratio(1, 2))
-    store.set(Depot.total, depot, 3L)
-    store.set(Depot.since, depot, Tick(4L))
-    store.set(Depot.owner, depot, ledger)
-    store.set(Depot.open, depot, true)
+    store.set(column = Depot.count, id = depot, value = 1)
+    store.set(column = Depot.rate, id = depot, value = Fixed.ratio(1, 2))
+    store.set(column = Depot.total, id = depot, value = 3L)
+    store.set(column = Depot.since, id = depot, value = Tick(4L))
+    store.set(column = Depot.owner, id = depot, value = ledger)
+    store.set(column = Depot.open, id = depot, value = true)
 
     systems = Seq(TestSystem("bookkeeping", SystemStage.End) { context =>
-      context.set(Ledger.count, ledger, context.get(Depot.count, depot) + 1)
-      context.set(Ledger.rate, ledger, context.get(Depot.rate, depot))
-      context.set(Ledger.total, ledger, context.get(Depot.total, depot))
-      context.set(Ledger.since, ledger, context.get(Depot.since, depot))
-      context.set(Ledger.owner, ledger, context.get(Depot.owner, depot))
-      context.set(Ledger.open, ledger, context.get(Depot.open, depot))
+      context.set(column = Ledger.count, entity = ledger, value = context.get(Depot.count, depot) + 1)
+      context.set(column = Ledger.rate, entity = ledger, value = context.get(Depot.rate, depot))
+      context.set(column = Ledger.total, entity = ledger, value = context.get(Depot.total, depot))
+      context.set(column = Ledger.since, entity = ledger, value = context.get(Depot.since, depot))
+      context.set(column = Ledger.owner, entity = ledger, value = context.get(Depot.owner, depot))
+      context.set(column = Ledger.open, entity = ledger, value = context.get(Depot.open, depot))
     })
 
     runTicks(0 until 1)
@@ -184,7 +184,7 @@ class SystemsSpec extends AnyFlatSpec with Matchers {
     import fixture.systems
 
     val house = create(House, WakeRequest.Never)
-    systems = Seq(TestSystem("intruder", SystemStage.End)(_.set(House.value, house, 1)))
+    systems = Seq(TestSystem("intruder", SystemStage.End)(_.set(column = House.value, entity = house, value = 1)))
 
     an[IllegalArgumentException] should be thrownBy runTicks(0 until 1)
   }
@@ -218,7 +218,7 @@ class SystemsSpec extends AnyFlatSpec with Matchers {
 
     val house = create(House)
     create(Shop)
-    systems = Seq(TestSystem("scoring", SystemStage.Start)(_.set(House.score, house, 7)))
+    systems = Seq(TestSystem("scoring", SystemStage.Start)(_.set(column = House.score, entity = house, value = 7)))
     onUpdate = (entityType, context) => {
       if (entityType == Shop) trace += s"score ${context.get(House.score, house)} ${context.get(Shop.score)}"
       WakeRequest.Never
@@ -349,7 +349,7 @@ class SystemsSpec extends AnyFlatSpec with Matchers {
 
     var capturedCompute: Option[SystemView.Compute] = None
     var capturedCommit: Option[SystemView.Commit] = None
-    systems = Seq(new SimulationSystem[Unit]("capturing", SystemStage.End, 1L, 0L) {
+    systems = Seq(new SimulationSystem[Unit](name = "capturing", stage = SystemStage.End, cadence = 1L, offset = 0L) {
       override def compute(context: SystemView.Compute): Unit = capturedCompute = Some(context)
 
       override def commit(context: SystemView.Commit, result: Unit): Unit = capturedCommit = Some(context)

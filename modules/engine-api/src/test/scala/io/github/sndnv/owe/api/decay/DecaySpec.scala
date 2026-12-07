@@ -1,5 +1,7 @@
 package io.github.sndnv.owe.api.decay
 
+import com.typesafe.config.ConfigException
+import com.typesafe.config.ConfigFactory
 import io.github.sndnv.owe.api.core.Tick
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -34,6 +36,27 @@ class DecaySpec extends AnyFlatSpec with Matchers {
     Decay.Never.boundaries(from = Tick(0L), until = Tick(1000L)) shouldBe 0L
   }
 
+  "A Decay" should "be read from config" in {
+    Decay(ConfigFactory.parseString("type = never")) shouldBe Decay.Never
+    Decay(ConfigFactory.parseString("type = periodic, cadence = 10, offset = 3")) shouldBe Decay.Periodic(
+      cadence = 10L,
+      offset = 3L
+    )
+  }
+
+  it should "reject unknown or incomplete config" in {
+    an[IllegalArgumentException] should be thrownBy Decay(ConfigFactory.parseString("type = sometimes"))
+    an[IllegalArgumentException] should be thrownBy Decay(ConfigFactory.parseString("type = periodic, cadence = 10, offset = 10"))
+    a[ConfigException.Missing] should be thrownBy Decay(ConfigFactory.parseString("type = periodic, cadence = 10"))
+    a[ConfigException.Missing] should be thrownBy Decay(ConfigFactory.empty())
+    an[IllegalArgumentException] should be thrownBy Decay(
+      ConfigFactory.parseString("type = periodic, cadence = 10.5, offset = 3")
+    )
+    an[IllegalArgumentException] should be thrownBy Decay(
+      ConfigFactory.parseString("type = periodic, cadence = 10, offset = 3.5")
+    )
+  }
+
   "A DecayingCounter" should "match a counter decremented on every boundary" in {
     val mismatches =
       for {
@@ -42,8 +65,13 @@ class DecaySpec extends AnyFlatSpec with Matchers {
         since <- 0L to 20L
         now <- since to 40L
         level <- 0 to 5
-        actual = DecayingCounter.value(level, Tick(since), Tick(now), Decay.Periodic(cadence, offset))
-        expected = decrementedOnEveryBoundary(level, since, now, cadence, offset)
+        actual = DecayingCounter.value(
+          level = level,
+          since = Tick(since),
+          now = Tick(now),
+          decay = Decay.Periodic(cadence, offset)
+        )
+        expected = decrementedOnEveryBoundary(level = level, since = since, now = now, cadence = cadence, offset = offset)
         if actual != expected
       } yield (cadence, offset, since, now, level, actual, expected)
 

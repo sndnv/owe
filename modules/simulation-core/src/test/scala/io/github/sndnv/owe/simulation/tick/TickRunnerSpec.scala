@@ -315,12 +315,12 @@ class TickRunnerSpec extends AnyFlatSpec with Matchers {
 
     val depot = create(Depot, WakeRequest.Never)
     create(House)
-    store.set(Depot.count, depot, 5)
-    store.set(Depot.rate, depot, Fixed.fromInt(6))
-    store.set(Depot.total, depot, 7L)
-    store.set(Depot.since, depot, Tick(8L))
-    store.set(Depot.owner, depot, depot)
-    store.set(Depot.open, depot, true)
+    store.set(column = Depot.count, id = depot, value = 5)
+    store.set(column = Depot.rate, id = depot, value = Fixed.fromInt(6))
+    store.set(column = Depot.total, id = depot, value = 7L)
+    store.set(column = Depot.since, id = depot, value = Tick(8L))
+    store.set(column = Depot.owner, id = depot, value = depot)
+    store.set(column = Depot.open, id = depot, value = true)
 
     onUpdate = (_, context) => {
       context.set(House.value, 9)
@@ -501,10 +501,10 @@ class TickRunnerSpec extends AnyFlatSpec with Matchers {
     val fixture = RunnerFixture()
 
     an[IllegalArgumentException] should be thrownBy TickRunner(
-      fixture.registry,
-      fixture.store,
-      fixture.scheduler,
-      fixture.space,
+      registry = fixture.registry,
+      store = fixture.store,
+      scheduler = fixture.scheduler,
+      space = fixture.space,
       seed = 1L,
       partitions = 0
     )

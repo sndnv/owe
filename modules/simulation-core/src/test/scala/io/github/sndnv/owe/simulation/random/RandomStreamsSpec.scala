@@ -8,7 +8,7 @@ import org.scalatest.matchers.should.Matchers
 class RandomStreamsSpec extends AnyFlatSpec with Matchers {
   "RandomStreams" should "continue each purpose's stream when purposes alternate" in {
     val streams = RandomStreams(seed = 1L, declared = Seq(first, second))
-    streams.reset(Tick(3L), subject = 5L, stage = 0)
+    streams.reset(tick = Tick(3L), subject = 5L, stage = 0)
 
     val drawn = List(
       streams.get(first).nextLong(),

@@ -10,9 +10,16 @@ import io.github.sndnv.owe.api.log.LogLevel
 import io.github.sndnv.owe.api.log.SimulationLog
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.log.LogSink
+import io.github.sndnv.owe.simulation.map.SpaceTiles
 import io.github.sndnv.owe.simulation.store.EntityStore
 
-private[simulation] abstract class BoundSystemView(store: EntityStore, boundSpace: SpaceId, sink: LogSink) extends SystemView {
+private[simulation] abstract class BoundSystemView(
+  store: EntityStore,
+  boundSpace: SpaceId,
+  protected val tiles: Option[SpaceTiles],
+  sink: LogSink
+) extends SystemView
+    with BoundMapReads {
   private var bound: Boolean = false
   private var boundTick: Tick = Tick(0L)
 
@@ -22,7 +29,8 @@ private[simulation] abstract class BoundSystemView(store: EntityStore, boundSpac
       sink.enabled(level)
     }
 
-    override protected def write(level: LogLevel, message: String): Unit = sink.write(level, tick, space, EntityId.Empty, message)
+    override protected def write(level: LogLevel, message: String): Unit =
+      sink.write(level = level, tick = tick, space = space, entity = EntityId.Empty, message = message)
   }
 
   def unbind(): Unit =

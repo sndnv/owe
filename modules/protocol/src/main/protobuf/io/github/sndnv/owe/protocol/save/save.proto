@@ -32,6 +32,25 @@ message SpaceSection {
   repeated int64 wake_entities = 3;
   repeated int64 wake_ticks = 4;
   repeated int64 notified = 5;
+  MapSection map = 6;
+  repeated UndoRecordSection undo = 7;
+}
+
+message UndoRecordSection {
+  int32 player = 1;
+  int64 sequence = 2;
+  int64 tick = 3;
+  int64 price = 4;
+  repeated int64 created = 5;
+  repeated EntityTypeSection removed = 6;
+}
+
+message MapSection {
+  int32 width = 1;
+  int32 height = 2;
+  repeated int32 heights = 3;
+  repeated ColumnSection layers = 4;
+  repeated int64 versions = 5;
 }
 
 message EntityTypeSection {

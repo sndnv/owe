@@ -28,7 +28,7 @@ final class TestbedActions(types: TestbedTypes, parameters: TestbedParameters) {
 
     override def apply(context: SystemView.Commit, action: InputAction): Unit =
       TestbedActions.byte(action).foreach { percent =>
-        context.foreach(City)(city => context.set(City.taxPercent, city, percent))
+        context.foreach(City)(city => context.set(column = City.taxPercent, entity = city, value = percent))
       }
   }
 
@@ -45,7 +45,7 @@ final class TestbedActions(types: TestbedTypes, parameters: TestbedParameters) {
 
     override def apply(context: SystemView.Commit, action: InputAction): Unit =
       TestbedActions.byte(action).foreach { homes =>
-        context.foreach(City)(city => types.cluster(context, city, homes))
+        context.foreach(City)(city => types.cluster(context = context, city = city, homes = homes))
       }
   }
 
@@ -56,6 +56,7 @@ final class TestbedActions(types: TestbedTypes, parameters: TestbedParameters) {
       action.payload match {
         case Payload.Module(_, target, _) =>
           target.filter(entity => context.typeOf(entity) != Farm).map(_ => TestbedRejection.NotAFarm)
+        case Payload.Core(_) => Some(TestbedRejection.Malformed)
       }
   }
 
@@ -68,16 +69,35 @@ object TestbedActions {
   val Boost: ActionKind = ActionKind("testbed.boost")
 
   def setTax(tick: Tick, player: PlayerId, sequence: Long, space: SpaceId, percent: Int): InputAction =
-    InputAction(tick, player, sequence, space, Payload.Module(SetTax, None, IArray(percent.toByte)))
+    InputAction(
+      tick = tick,
+      player = player,
+      sequence = sequence,
+      space = space,
+      payload = Payload.Module(kind = SetTax, target = None, body = IArray(percent.toByte))
+    )
 
   def found(tick: Tick, player: PlayerId, sequence: Long, space: SpaceId, homes: Int): InputAction =
-    InputAction(tick, player, sequence, space, Payload.Module(Found, None, IArray(homes.toByte)))
+    InputAction(
+      tick = tick,
+      player = player,
+      sequence = sequence,
+      space = space,
+      payload = Payload.Module(kind = Found, target = None, body = IArray(homes.toByte))
+    )
 
   def boost(tick: Tick, player: PlayerId, sequence: Long, space: SpaceId, farm: EntityId): InputAction =
-    InputAction(tick, player, sequence, space, Payload.Module(Boost, Some(farm), IArray.empty[Byte]))
+    InputAction(
+      tick = tick,
+      player = player,
+      sequence = sequence,
+      space = space,
+      payload = Payload.Module(kind = Boost, target = Some(farm), body = IArray.empty[Byte])
+    )
 
   private def byte(action: InputAction): Option[Int] =
     action.payload match {
       case Payload.Module(_, _, body) => if (body.length == 1) Some(body(0) & 0xff) else None
+      case Payload.Core(_)            => None
     }
 }

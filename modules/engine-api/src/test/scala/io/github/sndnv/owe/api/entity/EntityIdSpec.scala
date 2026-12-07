@@ -38,6 +38,15 @@ class EntityIdSpec extends AnyFlatSpec with Matchers {
     )
   }
 
+  it should "be compared by index, then by generation, with the empty value first" in {
+    EntityId.compare(EntityId(index = 1, generation = 5), EntityId(index = 2, generation = 0)) should be < 0
+    EntityId.compare(EntityId(index = 2, generation = 0), EntityId(index = 1, generation = 5)) should be > 0
+    EntityId.compare(EntityId(index = 1, generation = 0), EntityId(index = 1, generation = 1)) should be < 0
+    EntityId.compare(EntityId(index = 1, generation = 1), EntityId(index = 1, generation = 0)) should be > 0
+    EntityId.compare(EntityId(index = 3, generation = 2), EntityId(index = 3, generation = 2)) shouldBe 0
+    EntityId.compare(EntityId.Empty, EntityId(index = 0, generation = 0)) should be < 0
+  }
+
   it should "support an empty value" in {
     EntityId.Empty.isEmpty shouldBe true
     EntityId(index = 0, generation = 0).isEmpty shouldBe false
@@ -45,6 +54,8 @@ class EntityIdSpec extends AnyFlatSpec with Matchers {
 
   it should "be created from valid values" in {
     EntityId.fromValue(EntityId(index = 7, generation = 3).value) shouldBe EntityId(index = 7, generation = 3)
+    EntityId.fromValue(EntityId(index = 0, generation = 0).value) shouldBe EntityId(index = 0, generation = 0)
+    EntityId.fromValue(EntityId(index = 0, generation = 3).value) shouldBe EntityId(index = 0, generation = 3)
     EntityId.fromValue(EntityId.Empty.value) shouldBe EntityId.Empty
   }
 

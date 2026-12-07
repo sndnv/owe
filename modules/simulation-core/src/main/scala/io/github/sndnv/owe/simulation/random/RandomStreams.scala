@@ -26,7 +26,7 @@ private[simulation] final class RandomStreams(seed: Long, declared: Seq[RandomPu
     if (existing >= 0) streams(existing)
     else {
       require(declared.contains(purpose), s"Random purpose [${purpose.name}] is not declared by the module")
-      val stream = PhiloxRandomStream(seed, tick, subject, stage, purpose)
+      val stream = PhiloxRandomStream(seed = seed, tick = tick, subject = subject, stage = stage, purpose = purpose)
       purposes += purpose
       streams += stream
       stream

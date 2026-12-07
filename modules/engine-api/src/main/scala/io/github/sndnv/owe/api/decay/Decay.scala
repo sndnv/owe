@@ -1,5 +1,7 @@
 package io.github.sndnv.owe.api.decay
 
+import com.typesafe.config.Config
+import io.github.sndnv.owe.api.config.ConfigNumbers
 import io.github.sndnv.owe.api.core.Tick
 
 sealed trait Decay {
@@ -20,4 +22,12 @@ object Decay {
     require(cadence > 0L, s"Decay cadence must be positive but [$cadence] provided")
     require(offset >= 0L && offset < cadence, s"Decay offset must be in [0, $cadence) but [$offset] provided")
   }
+
+  def apply(config: Config): Decay =
+    config.getString("type") match {
+      case "never"    => Never
+      case "periodic" =>
+        Periodic(cadence = ConfigNumbers.long(config, "cadence"), offset = ConfigNumbers.long(config, "offset"))
+      case other => throw IllegalArgumentException(s"Decay type must be [never] or [periodic] but [$other] provided")
+    }
 }

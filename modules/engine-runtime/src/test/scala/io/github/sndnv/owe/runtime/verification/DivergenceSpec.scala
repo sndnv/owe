@@ -13,7 +13,8 @@ import scala.collection.immutable.SortedMap
 class DivergenceSpec extends AnyFlatSpec with Matchers {
   "A Divergence" should "be reported with the first tick and subsystem that an injected change affects" in {
     def run(module: GameModule): Vector[Checksums] = {
-      val simulation = Simulation.create(module, seed = 11L, Seq(SaveScenarios.space), SaveScenarios.settings)
+      val simulation =
+        Simulation.create(module = module, seed = 11L, spaces = Seq(SaveScenarios.space), settings = SaveScenarios.settings)
       (0 until 100).map { _ =>
         simulation.step()
         Checksums.of(simulation)

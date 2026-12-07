@@ -26,6 +26,11 @@ class HashOrderedCollectionsSpec extends AnyFlatSpec with Matchers {
     errors('{ new java.util.HashSet[Int]() }) shouldBe rejected
   }
 
+  it should "reject values typed as Java map and set interfaces" in {
+    errors('{ java.util.Collections.emptySet[Int]() }) shouldBe rejected
+    errors('{ java.util.Collections.emptyMap[Int, Int]() }) shouldBe rejected
+  }
+
   it should "reject hash-ordered parameters" in {
     errors('{ (values: Map[Int, Int]) => values.size }) shouldBe rejected
   }

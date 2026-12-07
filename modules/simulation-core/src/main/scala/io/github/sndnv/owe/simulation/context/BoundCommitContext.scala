@@ -6,6 +6,7 @@ import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.event.Event
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.log.LogSink
+import io.github.sndnv.owe.simulation.map.SpaceTiles
 import io.github.sndnv.owe.simulation.scheduling.Scheduler
 import io.github.sndnv.owe.simulation.store.EntityStore
 
@@ -15,9 +16,17 @@ private[simulation] final class BoundCommitContext(
   store: EntityStore,
   scheduler: Scheduler,
   commitSpace: SpaceId,
+  spaceTiles: Option[SpaceTiles],
   spawnContext: BoundSpawnContext,
   sink: LogSink
-) extends BoundSetupContext(store, scheduler, commitSpace, spawnContext, sink)
+) extends BoundSetupContext(
+      store = store,
+      scheduler = scheduler,
+      contextSpace = commitSpace,
+      spaceTiles = spaceTiles,
+      spawnContext = spawnContext,
+      sink = sink
+    )
     with SystemView.Commit {
   private var events: mutable.ArrayBuffer[Event] = mutable.ArrayBuffer.empty
   private var deaths: mutable.ArrayBuffer[EntityId] = mutable.ArrayBuffer.empty

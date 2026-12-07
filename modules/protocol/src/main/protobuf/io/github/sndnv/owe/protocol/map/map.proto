@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package io.github.sndnv.owe.protocol.map;
+
+import "io/github/sndnv/owe/protocol/save/save.proto";
+
+message MapFile {
+  MapHeader header = 1;
+  repeated SpaceMapSection spaces = 2;
+}
+
+message MapHeader {
+  int32 format = 1;
+  string module = 2;
+}
+
+message SpaceMapSection {
+  int32 space = 1;
+  int32 width = 2;
+  int32 height = 3;
+  repeated int32 heights = 4;
+  repeated io.github.sndnv.owe.protocol.save.ColumnSection layers = 5;
+  repeated StructureRecord structures = 6;
+}
+
+message StructureRecord {
+  string type = 1;
+  int32 x = 2;
+  int32 y = 3;
+  int32 orientation = 4;
+  int32 variant = 5;
+  int32 faction = 6;
+}

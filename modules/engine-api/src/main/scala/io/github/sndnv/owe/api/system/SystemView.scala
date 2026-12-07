@@ -1,8 +1,10 @@
 package io.github.sndnv.owe.api.system
 
+import io.github.sndnv.owe.api.core.FactionId
 import io.github.sndnv.owe.api.core.Fixed
 import io.github.sndnv.owe.api.core.SpaceId
 import io.github.sndnv.owe.api.core.Tick
+import io.github.sndnv.owe.api.effect.AreaEffect
 import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.entity.EntityType
 import io.github.sndnv.owe.api.entity.SpawnContext
@@ -10,6 +12,11 @@ import io.github.sndnv.owe.api.entity.WakeRequest
 import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.event.Event
 import io.github.sndnv.owe.api.log.SimulationLog
+import io.github.sndnv.owe.api.map.MapSize
+import io.github.sndnv.owe.api.map.TileCoordinate
+import io.github.sndnv.owe.api.map.TileLayer
+import io.github.sndnv.owe.api.map.TileRectangle
+import io.github.sndnv.owe.api.placement.Placed
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.random.RandomStream
 
@@ -32,6 +39,29 @@ trait SystemView {
 
   def foreach(entityType: EntityType)(visit: EntityId => Unit): Unit
 
+  def mapSize: Option[MapSize]
+
+  def height(tile: TileCoordinate): Int
+
+  def get(layer: TileLayer.OfInt, tile: TileCoordinate): Int
+  def get(layer: TileLayer.OfFixed, tile: TileCoordinate): Fixed
+  def get(layer: TileLayer.OfLong, tile: TileCoordinate): Long
+  def get(layer: TileLayer.OfTick, tile: TileCoordinate): Tick
+  def get(layer: TileLayer.OfEntityId, tile: TileCoordinate): EntityId
+  def get(layer: TileLayer.OfBoolean, tile: TileCoordinate): Boolean
+
+  def occupant(tile: TileCoordinate): EntityId
+
+  def placementOf(entity: EntityId): Placed
+
+  def childrenOf(parent: EntityId): Vector[EntityId]
+
+  def foreach(entityType: EntityType, area: TileRectangle)(visit: EntityId => Unit): Unit
+
+  def factionCount(chunk: Int, faction: FactionId): Int
+
+  def effect(effect: AreaEffect, tile: TileCoordinate): Int
+
   def log: SimulationLog
 }
 
@@ -47,6 +77,15 @@ object SystemView {
     def set(column: Column.OfTick, entity: EntityId, value: Tick): Unit
     def set(column: Column.OfEntityId, entity: EntityId, value: EntityId): Unit
     def set(column: Column.OfBoolean, entity: EntityId, value: Boolean): Unit
+
+    def setHeight(tile: TileCoordinate, value: Int): Unit
+
+    def set(layer: TileLayer.OfInt, tile: TileCoordinate, value: Int): Unit
+    def set(layer: TileLayer.OfFixed, tile: TileCoordinate, value: Fixed): Unit
+    def set(layer: TileLayer.OfLong, tile: TileCoordinate, value: Long): Unit
+    def set(layer: TileLayer.OfTick, tile: TileCoordinate, value: Tick): Unit
+    def set(layer: TileLayer.OfEntityId, tile: TileCoordinate, value: EntityId): Unit
+    def set(layer: TileLayer.OfBoolean, tile: TileCoordinate, value: Boolean): Unit
 
     def spawn(entityType: EntityType, wake: WakeRequest)(initializer: SpawnContext => Unit): EntityId
   }

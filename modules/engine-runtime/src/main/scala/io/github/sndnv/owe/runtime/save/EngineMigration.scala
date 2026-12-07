@@ -7,3 +7,11 @@ trait EngineMigration {
 
   def migrate(save: Save): Save
 }
+
+object EngineMigration {
+  object AddSpaceMaps extends EngineMigration {
+    override val fromSchema: Int = 1
+
+    override def migrate(save: Save): Save = save
+  }
+}

@@ -112,6 +112,12 @@ class ObservabilitySpec extends AnyFlatSpec with Matchers {
 
   "The silent log sink" should "ignore everything" in {
     LogLevel.values.map(LogSink.Silent.enabled).distinct shouldBe Array(false)
-    noException should be thrownBy LogSink.Silent.write(LogLevel.Error, Tick(0L), SpaceId(0), EntityId.Empty, "ignored")
+    noException should be thrownBy LogSink.Silent.write(
+      level = LogLevel.Error,
+      tick = Tick(0L),
+      space = SpaceId(0),
+      entity = EntityId.Empty,
+      message = "ignored"
+    )
   }
 }

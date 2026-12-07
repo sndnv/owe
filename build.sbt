@@ -21,6 +21,7 @@ lazy val versions = (
   scalaTest = "3.2.20",
   archUnit = "1.5.1",
   commonsRng = "1.7",
+  typesafeConfig = "1.4.10",
   jdk = "25"
 )
 
@@ -47,23 +48,30 @@ lazy val root = Project(id = projectName, base = file("."))
 lazy val engineApi = Project(id = "engine-api", base = file("./modules/engine-api"))
   .settings(commonSettings)
   .settings(lintedWith(simulationWarts))
+  .settings(mutationTested)
+  .settings(
+    libraryDependencies ++= Seq(
+      "com.typesafe" % "config" % versions.typesafeConfig
+    )
+  )
 
 lazy val simulationCore = Project(id = "simulation-core", base = file("./modules/simulation-core"))
   .settings(commonSettings)
   .settings(lintedWith(simulationWarts ++ simulationCoreWarts))
+  .settings(mutationTested)
   .settings(
     libraryDependencies ++= Seq(
       "org.apache.commons" % "commons-rng-core" % versions.commonsRng
-    ),
-    strykerExcludedMutations := Seq("StringLiteral"),
-    strykerThresholdsHigh    := 96,
-    strykerThresholdsLow     := 96,
-    strykerThresholdsBreak   := 95
+    )
   )
   .dependsOn(engineApi)
 
 lazy val engineRuntime = Project(id = "engine-runtime", base = file("./modules/engine-runtime"))
   .settings(commonSettings)
+  .settings(mutationTested)
+  .settings(
+    libraryDependencySchemes += "com.thesamet.scalapb" %% "scalapb-runtime" % VersionScheme.Always
+  )
   .dependsOn(simulationCore, protocol, gameTestbed % Test)
 
 lazy val protocol = Project(id = "protocol", base = file("./modules/protocol"))
@@ -169,6 +177,13 @@ def lintedWith(warts: Seq[String]): Seq[Def.Setting[?]] = Def.settings(
   Compile / compile / wartremoverErrors ++= warts.map(wart => Wart.custom(s"io.github.sndnv.owe.lint.$wart"))
 )
 
+lazy val mutationTested: Seq[Def.Setting[?]] = Def.settings(
+  strykerExcludedMutations := Seq("StringLiteral"),
+  strykerThresholdsHigh    := 96,
+  strykerThresholdsLow     := 96,
+  strykerThresholdsBreak   := 95
+)
+
 lazy val commonSettings = Seq(
   Test / logBuffered := false,
   coverageDataDir    := (Compile / classDirectory).value,
@@ -200,5 +215,5 @@ lazy val commonSettings = Seq(
 addCommandAlias(
   name = "validate",
   value =
-    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; simulation-core/stryker; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
+    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; simulation-core/stryker; engine-api/stryker; engine-runtime/stryker; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
 )

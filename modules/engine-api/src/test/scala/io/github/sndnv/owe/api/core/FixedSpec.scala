@@ -21,6 +21,23 @@ class FixedSpec extends AnyFlatSpec with Matchers {
     Fixed.fromRaw(1).raw shouldBe 1
   }
 
+  it should "be parsed from decimal text, rounding toward negative infinity" in {
+    Fixed.parse("0.25") shouldBe Fixed.ratio(1, 4)
+    Fixed.parse("3") shouldBe Fixed.fromInt(3)
+    Fixed.parse("-1.5") shouldBe Fixed.ratio(-3, 2)
+    Fixed.parse("0.1").raw shouldBe 6553
+    Fixed.parse("-0.1").raw shouldBe -6554
+    Fixed.parse("-32768").raw shouldBe Int.MinValue
+  }
+
+  it should "reject text that is not a number within its range" in {
+    the[IllegalArgumentException] thrownBy Fixed.parse("a quarter") should have message
+      "Fixed value must be a number in [-32768, 32768) but [a quarter] provided"
+    the[IllegalArgumentException] thrownBy Fixed.parse("32768") should have message
+      "Fixed value must be a number in [-32768, 32768) but [32768] provided"
+    an[IllegalArgumentException] should be thrownBy Fixed.parse("-32768.00001")
+  }
+
   it should "be created from ratios, rounding toward negative infinity" in {
     Fixed.ratio(1, 2).raw shouldBe 32768
     Fixed.ratio(1, 3).raw shouldBe 21845
@@ -88,11 +105,15 @@ class FixedSpec extends AnyFlatSpec with Matchers {
 
     low < high shouldBe true
     high < low shouldBe false
+    low < low shouldBe false
     low <= low shouldBe true
+    low <= high shouldBe true
     high <= low shouldBe false
     high > low shouldBe true
     low > high shouldBe false
+    high > high shouldBe false
     high >= high shouldBe true
+    high >= low shouldBe true
     low >= high shouldBe false
     low.min(high) shouldBe low
     low.max(high) shouldBe high

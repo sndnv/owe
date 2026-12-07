@@ -116,10 +116,15 @@ final class TestbedTypes(parameters: TestbedParameters) {
     val accessSince: Column.OfTick = tickColumn("access-since")
 
     override def update(context: EntityContext.Update): WakeRequest = {
-      val current = DecayingCounter.value(context.get(access), context.get(accessSince), context.tick, parameters.accessDecay)
+      val current = DecayingCounter.value(
+        level = context.get(access),
+        since = context.get(accessSince),
+        now = context.tick,
+        decay = parameters.accessDecay
+      )
       val residents = context.get(population)
-      if (current > 0 && residents < parameters.homeCapacity) change(context, residents, delta = 1)
-      else if (current == 0 && residents > 0) change(context, residents, delta = -1)
+      if (current > 0 && residents < parameters.homeCapacity) change(context = context, residents = residents, delta = 1)
+      else if (current == 0 && residents > 0) change(context = context, residents = residents, delta = -1)
       WakeRequest.at(Tick(context.tick.value + parameters.homeInterval))
     }
 
@@ -181,8 +186,10 @@ final class TestbedTypes(parameters: TestbedParameters) {
     val spawned = (0 until homes).map { position =>
       context.spawn(Home, WakeRequest.at(Tick(next + position.toLong % parameters.homeInterval)))(_.set(Home.city, city))
     }
-    spawned.indices.foreach(position => context.set(Home.next, spawned(position), spawned((position + 1) % spawned.size)))
-    context.set(Market.firstHome, market, spawned.head)
+    spawned.indices.foreach(position =>
+      context.set(column = Home.next, entity = spawned(position), value = spawned((position + 1) % spawned.size))
+    )
+    context.set(column = Market.firstHome, entity = market, value = spawned.head)
     (0 until parameters.farmsPerCluster).foreach { position =>
       val farm = context.spawn(Farm, WakeRequest.OnMessage)(_.set(Farm.market, market))
       context.spawn(Field, WakeRequest.at(Tick(next + position.toLong))) { field =>
