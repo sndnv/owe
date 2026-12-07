@@ -8,7 +8,9 @@ import io.github.sndnv.owe.game.testbed.TestbedActions
 import io.github.sndnv.owe.game.testbed.TestbedModule
 import io.github.sndnv.owe.simulation.Simulation
 import io.github.sndnv.owe.simulation.SimulationSettings
+import io.github.sndnv.owe.simulation.map.MapContent
 
+import scala.collection.immutable.SortedMap
 import scala.collection.mutable
 
 object SaveScenarios {
@@ -17,13 +19,25 @@ object SaveScenarios {
   val space: SpaceId = SpaceId(0)
 
   def crates(): Simulation = {
-    val simulation = Simulation.create(Crates.Version1(), seed = 5L, Seq(space), settings)
+    val simulation = Simulation.create(module = Crates.Version1(), seed = 5L, spaces = Seq(space), settings = settings)
     simulation.step()
     simulation
   }
 
+  def plots(ticks: Int = 10): Simulation = {
+    val simulation = Simulation.create(
+      module = Plots(),
+      seed = 3L,
+      spaces = Seq(space, SpaceId(1)),
+      settings = settings,
+      maps = SortedMap(space -> MapContent.flat(Plots.Size))
+    )
+    (0 until ticks).foreach(_ => simulation.step())
+    simulation
+  }
+
   def testbed(module: TestbedModule): Simulation = {
-    val simulation = Simulation.create(module, seed = 11L, Seq(space), settings)
+    val simulation = Simulation.create(module = module, seed = 11L, spaces = Seq(space), settings = settings)
     val player = PlayerId(0)
     (0 until 140).foreach { tick =>
       if (tick == 40) {
@@ -31,9 +45,9 @@ object SaveScenarios {
         simulation.inspect(space)(_.foreach(module.types.Farm)(farms += _))
         simulation.submit(
           Seq(
-            TestbedActions.setTax(Tick(40L), player, 1L, space, percent = 20),
-            TestbedActions.found(Tick(40L), player, 2L, space, homes = 5),
-            TestbedActions.boost(Tick(40L), player, 3L, space, farms.head)
+            TestbedActions.setTax(tick = Tick(40L), player = player, sequence = 1L, space = space, percent = 20),
+            TestbedActions.found(tick = Tick(40L), player = player, sequence = 2L, space = space, homes = 5),
+            TestbedActions.boost(tick = Tick(40L), player = player, sequence = 3L, space = space, farm = farms.head)
           )
         ): Unit
       }

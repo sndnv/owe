@@ -1,5 +1,7 @@
 package io.github.sndnv.owe.api.core
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import scala.annotation.targetName
 
 opaque type Fixed = Int
@@ -14,6 +16,15 @@ object Fixed {
 
   def ratio(numerator: Int, denominator: Int): Fixed =
     Math.toIntExact(Math.floorDiv(numerator.toLong << FractionBits, denominator.toLong))
+
+  def parse(text: String): Fixed =
+    try BigDecimal(text).multiply(BigDecimal.valueOf(1L << FractionBits)).setScale(0, RoundingMode.FLOOR).intValueExact()
+    catch {
+      case _: NumberFormatException | _: ArithmeticException =>
+        throw IllegalArgumentException(
+          s"Fixed value must be a number in [${Int.MinValue >> FractionBits}, ${(Int.MaxValue >> FractionBits) + 1}) but [$text] provided"
+        )
+    }
 
   extension (a: Fixed) {
     def raw: Int = a

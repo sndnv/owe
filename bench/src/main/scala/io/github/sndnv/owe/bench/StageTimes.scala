@@ -22,6 +22,8 @@ final class StageTimes extends TickObserver {
 
   def ticked(): Unit = ticks += 1L
 
+  def isEmpty: Boolean = ticks == 0L
+
   def reset(): Unit = {
     Arrays.fill(nanos, 0L)
     Arrays.fill(counts, 0L)

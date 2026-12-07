@@ -23,8 +23,10 @@ object EntityId {
     def isEmpty: Boolean = id == Empty
   }
 
-  given Ordering[EntityId] = (a: EntityId, b: EntityId) => {
+  def compare(a: EntityId, b: EntityId): Int = {
     val byIndex = Integer.compare(a.index, b.index)
     if (byIndex != 0) byIndex else Integer.compare(a.generation, b.generation)
   }
+
+  given Ordering[EntityId] = (a: EntityId, b: EntityId) => compare(a, b)
 }

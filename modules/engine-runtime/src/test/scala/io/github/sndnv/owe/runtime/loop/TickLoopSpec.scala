@@ -36,7 +36,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   import TickLoopSpec.Fixture
 
   "A TickLoop" should "run ticks at a fixed timestep and speed" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 10))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 10))
     val loop = fixture.loop
 
     loop.resume()
@@ -65,7 +65,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   }
 
   it should "keep the progress towards the next tick when the speed changes" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 10))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 10))
     val loop = fixture.loop
 
     loop.resume()
@@ -85,7 +85,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   }
 
   it should "limit how many ticks it catches up on" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 5))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 5))
     val loop = fixture.loop
 
     loop.resume()
@@ -97,8 +97,33 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
     loop.tick shouldBe Tick(5L)
   }
 
+  it should "drop the backlog when it reaches its catch-up limit exactly at the deadline" in {
+    val fixture = Fixture(settings = TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 2))
+    val loop = fixture.loop
+
+    loop.resume()
+    loop.runOnce() shouldBe Some(nanos(50.millis))
+    fixture.at(150.millis)
+    loop.runOnce() shouldBe Some(nanos(50.millis))
+    loop.tick shouldBe Tick(2L)
+    loop.runOnce() shouldBe Some(nanos(50.millis))
+    loop.tick shouldBe Tick(2L)
+  }
+
+  it should "keep its deadline when resumed while running" in {
+    val fixture = Fixture(settings = TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 10))
+    val loop = fixture.loop
+
+    loop.resume()
+    loop.runOnce() shouldBe Some(nanos(50.millis))
+    fixture.at(50.millis)
+    loop.resume()
+    loop.runOnce() shouldBe Some(nanos(50.millis))
+    loop.tick shouldBe Tick(1L)
+  }
+
   it should "pause, step, resume and stop" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 5))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 5))
     val loop = fixture.loop
 
     fixture.at(10.seconds)
@@ -129,7 +154,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   }
 
   it should "run steps in passes of at most its catch-up limit" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 3))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 3))
     val loop = fixture.loop
 
     loop.step(10)
@@ -153,7 +178,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   }
 
   it should "apply inputs submitted after a step once the steps have run" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 1))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 1))
     val loop = fixture.loop
 
     loop.step(2)
@@ -164,7 +189,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   }
 
   it should "ignore commands that arrive after it stopped" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 5))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 5))
     val loop = fixture.loop
 
     loop.stop()
@@ -174,7 +199,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   }
 
   it should "stamp inputs with the latency while running and apply them at once while paused" in {
-    val fixture = Fixture(TickLoop.Settings(50.millis, latency = 2L, maxCatchUp = 10))
+    val fixture = Fixture(TickLoop.Settings(tickDuration = 50.millis, latency = 2L, maxCatchUp = 10))
     val loop = fixture.loop
 
     loop.submit(setTax(sequence = 1L, percent = 10))
@@ -196,8 +221,15 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
 
   it should "record live runs that replay to the same checksums" in {
     val fixture = Fixture(
-      TickLoop.Settings(50.millis, latency = 2L, maxCatchUp = 3),
-      heavy = Some(HeavyMode(SaveFormat.Current, () => TestbedModule(clusters = 1), SaveScenarios.settings, interval = 5L))
+      TickLoop.Settings(tickDuration = 50.millis, latency = 2L, maxCatchUp = 3),
+      heavy = Some(
+        HeavyMode(
+          format = SaveFormat.Current,
+          module = () => TestbedModule(clusters = 1),
+          settings = SaveScenarios.settings,
+          interval = 5L
+        )
+      )
     )
     val loop = fixture.loop
     val farms = mutable.ListBuffer.empty[EntityId]
@@ -208,12 +240,14 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
     loop.step(4)
     runUntilIdle(loop)
     loop.resume()
-    loop.submit(TestbedActions.found(Tick(0L), player, 2L, SaveScenarios.space, homes = 4))
+    loop.submit(TestbedActions.found(tick = Tick(0L), player = player, sequence = 2L, space = SaveScenarios.space, homes = 4))
     loop.runOnce()
     fixture.at(500.millis)
     loop.runOnce()
     loop.speed(300)
-    loop.submit(TestbedActions.boost(Tick(0L), player, 3L, SaveScenarios.space, farms.head))
+    loop.submit(
+      TestbedActions.boost(tick = Tick(0L), player = player, sequence = 3L, space = SaveScenarios.space, farm = farms.head)
+    )
     loop.runOnce()
     fixture.at(700.millis)
     loop.runOnce()
@@ -228,31 +262,45 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
 
     loop.tick shouldBe Tick(20L)
     replay.batches.map(_.tick) shouldBe Seq(0L, 6L, 9L, 10L)
-    ReplayRunner.run(replay, SaveFormat.Current, () => TestbedModule(clusters = 1), SaveScenarios.settings) shouldBe None
+    ReplayRunner.run(
+      replay = replay,
+      format = SaveFormat.Current,
+      module = () => TestbedModule(clusters = 1),
+      settings = SaveScenarios.settings
+    ) shouldBe None
   }
 
   it should "continue on the copies loaded by heavy mode" in {
     def run(heavy: Option[HeavyMode]): Simulation = {
-      var last = Simulation.create(Hidden(), seed = 1L, Seq(SaveScenarios.space), SaveScenarios.settings)
+      var last =
+        Simulation.create(module = Hidden(), seed = 1L, spaces = Seq(SaveScenarios.space), settings = SaveScenarios.settings)
       val listener = new LoopListener {
         override def submitted(inputs: Seq[InputAction], results: Seq[InputResult]): Unit = ()
 
         override def stepped(simulation: Simulation): Unit = last = simulation
       }
-      val loop = TickLoop(last, TickLoop.Settings(50.millis, latency = 0L, maxCatchUp = 1), () => 0L, Seq(listener), heavy)
+      val loop = TickLoop(
+        initial = last,
+        settings = TickLoop.Settings(tickDuration = 50.millis, latency = 0L, maxCatchUp = 1),
+        clock = () => 0L,
+        listeners = Seq(listener),
+        heavy = heavy
+      )
       loop.step(20)
       runUntilIdle(loop)
       last
     }
 
-    val heavy = HeavyMode(SaveFormat.Current, () => Hidden(), SaveScenarios.settings, interval = 10L)
+    val heavy =
+      HeavyMode(format = SaveFormat.Current, module = () => Hidden(), settings = SaveScenarios.settings, interval = 10L)
 
     Divergence.between(Checksums.of(run(None)), Checksums.of(run(Some(heavy)))) shouldBe
       Some(Divergence(Tick(20L), Vector("entity-type/hidden.counter")))
   }
 
   it should "wait for commands on its own thread while paused" in {
-    val fixture = Fixture(TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 1), clock = () => System.nanoTime())
+    val fixture =
+      Fixture(TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 1), clock = () => System.nanoTime())
     val loop = fixture.loop
 
     val thread = loop.start()
@@ -272,8 +320,13 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
 
   it should "run ticks in real time on its own thread" in {
     val loop = TickLoop(
-      Simulation.create(TestbedModule(clusters = 1), seed = 5L, Seq(SaveScenarios.space), SaveScenarios.settings),
-      TickLoop.Settings(1.milli, latency = 0L, maxCatchUp = 1)
+      Simulation.create(
+        module = TestbedModule(clusters = 1),
+        seed = 5L,
+        spaces = Seq(SaveScenarios.space),
+        settings = SaveScenarios.settings
+      ),
+      TickLoop.Settings(tickDuration = 1.milli, latency = 0L, maxCatchUp = 1)
     )
 
     val thread = loop.start()
@@ -288,8 +341,8 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
 
   it should "stop its thread when the simulation fails" in {
     val loop = TickLoop(
-      Simulation.create(Faulty(), seed = 1L, Seq(SaveScenarios.space), SaveScenarios.settings),
-      TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 1)
+      Simulation.create(module = Faulty(), seed = 1L, spaces = Seq(SaveScenarios.space), settings = SaveScenarios.settings),
+      TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 1)
     )
 
     val thread = loop.start()
@@ -309,8 +362,13 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
       override def stepped(simulation: Simulation): Unit = throw error
     }
     val loop = TickLoop(
-      Simulation.create(TestbedModule(clusters = 1), seed = 5L, Seq(SaveScenarios.space), SaveScenarios.settings),
-      TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 1),
+      initial = Simulation.create(
+        module = TestbedModule(clusters = 1),
+        seed = 5L,
+        spaces = Seq(SaveScenarios.space),
+        settings = SaveScenarios.settings
+      ),
+      settings = TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 1),
       listeners = Seq(listener)
     )
 
@@ -324,8 +382,13 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
 
   it should "stop its thread when the thread is interrupted" in {
     val loop = TickLoop(
-      Simulation.create(TestbedModule(clusters = 1), seed = 5L, Seq(SaveScenarios.space), SaveScenarios.settings),
-      TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 1)
+      Simulation.create(
+        module = TestbedModule(clusters = 1),
+        seed = 5L,
+        spaces = Seq(SaveScenarios.space),
+        settings = SaveScenarios.settings
+      ),
+      TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 1)
     )
 
     val thread = loop.start()
@@ -340,26 +403,31 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   }
 
   it should "reject invalid settings and commands" in {
-    val loop = Fixture(TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 1)).loop
+    val loop = Fixture(TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 1)).loop
 
-    an[IllegalArgumentException] should be thrownBy TickLoop.Settings(Duration.Zero, latency = 0L, maxCatchUp = 1)
-    an[IllegalArgumentException] should be thrownBy TickLoop.Settings(1.second, latency = -1L, maxCatchUp = 1)
-    an[IllegalArgumentException] should be thrownBy TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 0)
+    an[IllegalArgumentException] should be thrownBy TickLoop.Settings(tickDuration = Duration.Zero, latency = 0L, maxCatchUp = 1)
+    an[IllegalArgumentException] should be thrownBy TickLoop.Settings(tickDuration = 1.second, latency = -1L, maxCatchUp = 1)
+    an[IllegalArgumentException] should be thrownBy TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 0)
     an[IllegalArgumentException] should be thrownBy loop.step(0)
     an[IllegalArgumentException] should be thrownBy loop.speed(0)
 
     an[IllegalArgumentException] should be thrownBy TickLoop.Settings(
-      (Long.MaxValue / 100L + 1L).nanos,
+      tickDuration = (Long.MaxValue / 100L + 1L).nanos,
       latency = 0L,
       maxCatchUp = 1
     )
     an[IllegalArgumentException] should be thrownBy TickLoop.Settings(
-      1.second,
+      tickDuration = 1.second,
       latency = Int.MaxValue.toLong + 1L,
       maxCatchUp = 1
     )
+    noException should be thrownBy TickLoop.Settings(
+      tickDuration = (Long.MaxValue / 100L).nanos,
+      latency = Int.MaxValue.toLong,
+      maxCatchUp = 1
+    )
 
-    val fastest = Fixture(TickLoop.Settings(1.nano, latency = 0L, maxCatchUp = 1)).loop
+    val fastest = Fixture(TickLoop.Settings(tickDuration = 1.nano, latency = 0L, maxCatchUp = 1)).loop
     noException should be thrownBy fastest.speed(100)
     an[IllegalArgumentException] should be thrownBy fastest.speed(101)
   }
@@ -367,7 +435,7 @@ class TickLoopSpec extends AnyFlatSpec with Matchers with Eventually {
   private val player = PlayerId(0)
 
   private def setTax(sequence: Long, percent: Int): InputAction =
-    TestbedActions.setTax(Tick(0L), player, sequence, SaveScenarios.space, percent)
+    TestbedActions.setTax(tick = Tick(0L), player = player, sequence = sequence, space = SaveScenarios.space, percent = percent)
 
   private def nanos(duration: FiniteDuration): Long = duration.toNanos
 
@@ -381,8 +449,9 @@ object TickLoopSpec {
 
     val events: mutable.ListBuffer[String] = mutable.ListBuffer.empty
     val module: TestbedModule = TestbedModule(clusters = 1)
-    val simulation: Simulation = Simulation.create(module, seed = 5L, Seq(SaveScenarios.space), SaveScenarios.settings)
-    val recorder: ReplayRecorder = ReplayRecorder(SaveFormat.Current, simulation, interval = 1L)
+    val simulation: Simulation =
+      Simulation.create(module = module, seed = 5L, spaces = Seq(SaveScenarios.space), settings = SaveScenarios.settings)
+    val recorder: ReplayRecorder = ReplayRecorder(format = SaveFormat.Current, simulation = simulation, interval = 1L)
     var last: Simulation = simulation
 
     private val listener = new LoopListener {
@@ -395,7 +464,13 @@ object TickLoopSpec {
       }
     }
 
-    val loop: TickLoop = TickLoop(simulation, settings, () => now.getOrElse(clock()), Seq(listener, recorder), heavy)
+    val loop: TickLoop = TickLoop(
+      initial = simulation,
+      settings = settings,
+      clock = () => now.getOrElse(clock()),
+      listeners = Seq(listener, recorder),
+      heavy = heavy
+    )
 
     def at(time: FiniteDuration): Unit = now = Some(time.toNanos)
   }

@@ -133,7 +133,7 @@ class EventsSpec extends AnyFlatSpec with Matchers {
     val shop = create(Shop, WakeRequest.Never)
     systems = Seq(TestSystem("source", SystemStage.End)(context => if (context.tick.value == 0L) context.emit(Signal("go"))))
     handlers = Seq(TestHandler("worker") { (context, _) =>
-      context.set(House.score, house, 9)
+      context.set(column = House.score, entity = house, value = 9)
       context.wake(house)
       context.despawn(shop)
       val walker = context.spawn(Walker, WakeRequest.at(Tick(1L)))(_ => ())

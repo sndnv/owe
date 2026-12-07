@@ -9,9 +9,11 @@ import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.simulation.SimulationState
 
 import java.util.Arrays
+import java.util.BitSet
 
 final class EntityStore private (registry: EntityTypeRegistry, allocator: EntityAllocator, initialCapacity: Int) {
   private val storages = registry.types.map(TypeStorage(_, initialCapacity)).toArray
+  private val members = registry.types.map(_ => BitSet()).toArray
   private var typeIndices: Array[Int] = new Array[Int](Math.max(initialCapacity, allocator.indexLimit))
   private var slots: Array[Int] = new Array[Int](typeIndices.length)
   private var spaces: Array[Int] = new Array[Int](typeIndices.length)
@@ -19,12 +21,13 @@ final class EntityStore private (registry: EntityTypeRegistry, allocator: Entity
   def spawn(entityType: EntityType, space: SpaceId): EntityId = {
     val typeIndex = registry.indexOf(entityType)
     val id = allocator.allocate()
-    place(id, typeIndex, space)
+    place(id = id, typeIndex = typeIndex, space = space)
     id
   }
 
   def despawn(id: EntityId): Unit = {
     requireAlive(id)
+    members(typeIndices(id.index)).clear(id.index)
     storages(typeIndices(id.index)).release(slots(id.index))
     allocator.release(id)
   }
@@ -48,10 +51,12 @@ final class EntityStore private (registry: EntityTypeRegistry, allocator: Entity
   }
 
   def foreach(entityType: EntityType, space: SpaceId)(visit: EntityId => Unit): Unit = {
-    val typeIndex = registry.indexOf(entityType)
-    (0 until allocator.indexLimit).foreach { index =>
-      val id = allocator.liveId(index)
-      if (!id.isEmpty && typeIndices(index) == typeIndex && spaces(index) == space.value) visit(id)
+    val typeMembers = members(registry.indexOf(entityType))
+    val limit = allocator.indexLimit
+    var index = typeMembers.nextSetBit(0)
+    while (index >= 0 && index < limit) {
+      if (spaces(index) == space.value) visit(allocator.liveId(index))
+      index = typeMembers.nextSetBit(index + 1)
     }
   }
 
@@ -117,6 +122,7 @@ final class EntityStore private (registry: EntityTypeRegistry, allocator: Entity
   private def place(id: EntityId, typeIndex: Int, space: SpaceId): Unit = {
     if (id.index >= typeIndices.length) grow()
     typeIndices(id.index) = typeIndex
+    members(typeIndex).set(id.index)
     slots(id.index) = storages(typeIndex).acquire()
     spaces(id.index) = space.value
   }
@@ -131,7 +137,7 @@ final class EntityStore private (registry: EntityTypeRegistry, allocator: Entity
 
 object EntityStore {
   def apply(registry: EntityTypeRegistry, initialCapacity: Int): EntityStore =
-    new EntityStore(registry, EntityAllocator(initialCapacity), initialCapacity)
+    new EntityStore(registry = registry, allocator = EntityAllocator(initialCapacity), initialCapacity = initialCapacity)
 
   private[simulation] def restore(
     registry: EntityTypeRegistry,
@@ -140,8 +146,12 @@ object EntityStore {
     initialCapacity: Int
   ): EntityStore = {
     val store =
-      new EntityStore(registry, EntityAllocator.restore(allocator, entities.map(_._1), initialCapacity), initialCapacity)
-    entities.foreach((id, typeIndex, space) => store.place(id, typeIndex, space))
+      new EntityStore(
+        registry = registry,
+        allocator = EntityAllocator.restore(state = allocator, live = entities.map(_._1), initialCapacity = initialCapacity),
+        initialCapacity = initialCapacity
+      )
+    entities.foreach((id, typeIndex, space) => store.place(id = id, typeIndex = typeIndex, space = space))
     store
   }
 }

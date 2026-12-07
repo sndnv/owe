@@ -1,25 +1,32 @@
 package io.github.sndnv.owe.simulation
 
+import io.github.sndnv.owe.api.core.FactionId
 import io.github.sndnv.owe.api.core.SpaceId
 import io.github.sndnv.owe.api.core.Tick
 import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.entity.EntityType
+import io.github.sndnv.owe.api.entity.SpawnContext
 import io.github.sndnv.owe.api.entity.WakeRequest
-import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.input.ActionHandler
 import io.github.sndnv.owe.api.input.Command
+import io.github.sndnv.owe.api.input.CoreAction
 import io.github.sndnv.owe.api.input.InputAction
 import io.github.sndnv.owe.api.input.InputResult
 import io.github.sndnv.owe.api.input.Outcome
 import io.github.sndnv.owe.api.input.Payload
 import io.github.sndnv.owe.api.input.PlayerId
 import io.github.sndnv.owe.api.input.Rejection
+import io.github.sndnv.owe.api.map.Orientation
+import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.module.EngineApi
 import io.github.sndnv.owe.api.module.GameModule
-import io.github.sndnv.owe.api.module.migration.ColumnState
-import io.github.sndnv.owe.api.module.migration.EntityTypeState
+import io.github.sndnv.owe.api.placement.ProbeResult
 import io.github.sndnv.owe.api.system.SystemView
+import io.github.sndnv.owe.simulation.map.LayerRegistry
+import io.github.sndnv.owe.simulation.map.MapContent
+import io.github.sndnv.owe.simulation.map.MapStore
 import io.github.sndnv.owe.simulation.scheduling.Scheduler
+import io.github.sndnv.owe.simulation.store.ColumnStates
 import io.github.sndnv.owe.simulation.store.EntityStore
 import io.github.sndnv.owe.simulation.store.EntityTypeRegistry
 import io.github.sndnv.owe.simulation.tick.TickObserver
@@ -35,6 +42,8 @@ final class Simulation private (
   registry: EntityTypeRegistry,
   store: EntityStore,
   schedulers: SortedMap[SpaceId, Scheduler],
+  maps: SortedMap[SpaceId, MapStore],
+  undo: SortedMap[SpaceId, Vector[SimulationState.UndoRecord]],
   settings: SimulationSettings,
   start: Tick
 ) {
@@ -49,7 +58,14 @@ final class Simulation private (
       systems = module.systems,
       handlers = module.eventHandlers,
       purposes = module.randomPurposes,
-      sink = settings.logSink
+      sink = settings.logSink,
+      mapStore = maps.get(space),
+      layers = module.tileLayers,
+      areaEffects = module.areaEffects,
+      placementConditions = module.placementConditions,
+      placementHandler = module.placementHandler,
+      undoSettings = module.undoSettings,
+      undo = undo.getOrElse(space, Vector.empty)
     )
   }
   private val handlers: SortedMap[String, ActionHandler] =
@@ -69,7 +85,7 @@ final class Simulation private (
       val result =
         if (received.add((action.player, action.sequence))) outcome(action)
         else Outcome.Rejected(Rejection.Engine.DuplicateInput)
-      InputResult(action.player, action.sequence, result)
+      InputResult(player = action.player, sequence = action.sequence, outcome = result)
     }
   }
 
@@ -85,6 +101,35 @@ final class Simulation private (
     runners(space).inspect(tick)(read)
   }
 
+  def probe(space: SpaceId, player: PlayerId, action: CoreAction): ProbeResult =
+    runners.get(space) match {
+      case None         => ProbeResult.Rejected(Rejection.Engine.UnknownSpace)
+      case Some(runner) => runner.probe(action = action, player = player, tick = tick)
+    }
+
+  private[owe] def place(
+    space: SpaceId,
+    entityType: EntityType,
+    origin: TileCoordinate,
+    orientation: Orientation,
+    variant: Int,
+    faction: FactionId,
+    wake: WakeRequest
+  )(initializer: SpawnContext => Unit): EntityId = {
+    require(runners.contains(space), s"Space [${space.value}] does not exist")
+    runners(space).place(
+      entityType = entityType,
+      origin = origin,
+      orientation = orientation,
+      variant = variant,
+      faction = faction,
+      wake = wake
+    )(initializer)
+  }
+
+  def caches(): SimulationCaches =
+    SimulationCaches(runners.values.toVector.flatMap(_.caches))
+
   def snapshot(): SimulationState = {
     require(!submitted, s"A snapshot cannot be taken between submitting inputs and stepping tick [$current]")
     val alive = store.alive
@@ -93,27 +138,29 @@ final class Simulation private (
       seed = seed,
       allocator = store.allocatorState,
       spaces = schedulers.toVector.map { (space, scheduler) =>
-        SimulationState.Space(space, alive.filter(store.spaceOf(_) == space), scheduler.wakes, scheduler.notifications)
+        SimulationState.Space(
+          space = space,
+          entities = alive.filter(store.spaceOf(_) == space),
+          wakes = scheduler.wakes,
+          notified = scheduler.notifications,
+          map = maps.get(space).map(_.state),
+          undo = runners(space).records
+        )
       },
       entityTypes = registry.types.zipWithIndex.map { (entityType, typeIndex) =>
-        val entities = alive.filter(store.typeIndexOf(_) == typeIndex)
-        EntityTypeState(entityType.name, entities, entityType.columns.toVector.map(columnState(_, entities)))
+        ColumnStates.capture(store = store, entityType = entityType, entities = alive.filter(store.typeIndexOf(_) == typeIndex))
       }
     )
   }
 
-  private def columnState(column: Column, entities: Vector[EntityId]): ColumnState =
-    column match {
-      case column: Column.OfInt      => ColumnState.IntValues(column.name, entities.map(store.get(column, _)))
-      case column: Column.OfFixed    => ColumnState.FixedValues(column.name, entities.map(store.get(column, _)))
-      case column: Column.OfLong     => ColumnState.LongValues(column.name, entities.map(store.get(column, _)))
-      case column: Column.OfTick     => ColumnState.TickValues(column.name, entities.map(store.get(column, _)))
-      case column: Column.OfEntityId => ColumnState.EntityIdValues(column.name, entities.map(store.get(column, _)))
-      case column: Column.OfBoolean  => ColumnState.BooleanValues(column.name, entities.map(store.get(column, _)))
-    }
-
   private def outcome(action: InputAction): Outcome =
     action.payload match {
+      case Payload.Core(coreAction) =>
+        runners.get(action.space) match {
+          case None         => Outcome.Rejected(Rejection.Engine.UnknownSpace)
+          case Some(runner) =>
+            runner.applyCore(action = coreAction, player = action.player, sequence = action.sequence, tick = tick)
+        }
       case Payload.Module(kind, target, _) =>
         (runners.get(action.space), handlers.get(kind.name)) match {
           case (None, _)                     => Outcome.Rejected(Rejection.Engine.UnknownSpace)
@@ -126,12 +173,13 @@ final class Simulation private (
               case (_, Some(entity)) if store.spaceOf(entity) != action.space =>
                 Outcome.Rejected(Rejection.Engine.TargetInOtherSpace)
               case _ =>
-                runner.validateAction(handler, action, tick) match {
+                runner.validateAction(handler = handler, action = action, tick = tick) match {
                   case Some(rejection) => Outcome.Rejected(rejection)
                   case None            =>
                     (handler, target) match {
-                      case (untargeted: ActionHandler.Untargeted, _) => runner.applyAction(untargeted, action, tick)
-                      case (_, entity)                               => entity.foreach(runner.enqueueCommand(_, Command(action)))
+                      case (untargeted: ActionHandler.Untargeted, _) =>
+                        runner.applyAction(handler = untargeted, action = action, tick = tick)
+                      case (_, entity) => entity.foreach(runner.enqueueCommand(_, Command(action)))
                     }
                     Outcome.Accepted
                 }
@@ -143,12 +191,37 @@ final class Simulation private (
 object Simulation {
   val BehaviorVersion: Int = 1
 
-  def create(module: GameModule, seed: Long, spaces: Seq[SpaceId], settings: SimulationSettings): Simulation = {
+  def create(
+    module: GameModule,
+    seed: Long,
+    spaces: Seq[SpaceId],
+    settings: SimulationSettings,
+    maps: SortedMap[SpaceId, MapContent] = SortedMap.empty
+  ): Simulation = {
     validate(module, spaces)
+    require(
+      maps.keySet.forall(spaces.contains),
+      s"Maps of spaces [${maps.keySet.map(_.value).mkString(", ")}] must belong to spaces [${spaces.map(_.value).mkString(", ")}]"
+    )
     val registry = EntityTypeRegistry(module.entityTypes)
+    val layers = LayerRegistry(module.tileLayers)
     val store = EntityStore(registry, settings.initialCapacity)
-    val schedulers = SortedMap.from(spaces.map(_ -> Scheduler(settings.wheelSize, Tick(0L), settings.initialCapacity)))
-    val simulation = new Simulation(module, seed, registry, store, schedulers, settings, Tick(0L))
+    val schedulers = SortedMap.from(
+      spaces.map(_ -> Scheduler(wheelSize = settings.wheelSize, start = Tick(0L), initialCapacity = settings.initialCapacity))
+    )
+    val stores = maps.map((space, content) => space -> MapStore(content, layers))
+    val simulation = new Simulation(
+      module = module,
+      seed = seed,
+      registry = registry,
+      store = store,
+      schedulers = schedulers,
+      maps = stores,
+      undo = SortedMap.empty,
+      settings = settings,
+      start = Tick(0L)
+    )
+    maps.foreach((space, content) => content.structures.foreach(simulation.runners(space).placeStructure(_, Tick(0L))))
     simulation.runners.values.foreach(_.initialize(Tick(0L))(module.initialize))
     simulation
   }
@@ -173,9 +246,59 @@ object Simulation {
       entities = typed.zip(located).map { case ((id, typeIndex), (_, space)) => (id, typeIndex, space) },
       initialCapacity = settings.initialCapacity
     )
-    types.foreach((entityType, typeState) => restoreColumns(store, entityType, typeState))
-    val schedulers = SortedMap.from(state.spaces.map(space => space.space -> restoreScheduler(space, state.tick, settings)))
-    new Simulation(module, state.seed, registry, store, schedulers, settings, state.tick)
+    types.foreach((entityType, typeState) =>
+      ColumnStates.write(store = store, entityType = entityType, state = typeState, entities = typeState.entities)
+    )
+    state.spaces.foreach(space => validateUndo(registry = registry, store = store, space = space, tick = state.tick))
+    val schedulers = SortedMap.from(
+      state.spaces.map(space => space.space -> restoreScheduler(state = space, tick = state.tick, settings = settings))
+    )
+    val layers = LayerRegistry(module.tileLayers)
+    val maps =
+      SortedMap.from(state.spaces.flatMap(space => space.map.map(stored => space.space -> MapStore.restore(stored, layers))))
+    val undo = SortedMap.from(state.spaces.map(space => space.space -> space.undo))
+    val simulation = new Simulation(
+      module = module,
+      seed = state.seed,
+      registry = registry,
+      store = store,
+      schedulers = schedulers,
+      maps = maps,
+      undo = undo,
+      settings = settings,
+      start = state.tick
+    )
+    simulation.runners.values.foreach(_.rebuild())
+    simulation
+  }
+
+  private def validateUndo(registry: EntityTypeRegistry, store: EntityStore, space: SimulationState.Space, tick: Tick): Unit = {
+    require(
+      space.undo.isEmpty || space.map.isDefined,
+      s"Space [${space.space.value}] has no map but [${space.undo.size}] undo records"
+    )
+    space.undo.foreach { record =>
+      require(
+        record.tick.value < tick.value,
+        s"Undo record [${record.player.value}/${record.sequence}] of space [${space.space.value}] is from tick [${record.tick.value}], not before the state's tick [${tick.value}]"
+      )
+      record.created.filter(store.isAlive).foreach { id =>
+        require(
+          store.spaceOf(id) == space.space && store.typeOf(id).placement.isDefined,
+          s"Undo record [${record.player.value}/${record.sequence}] of space [${space.space.value}] lists entity [${id.value}], which is not placed in that space"
+        )
+      }
+    }
+    space.undo.flatMap(_.removed).foreach { removed =>
+      require(
+        registry.byName.get(removed.name).exists(_.placement.isDefined),
+        s"Undo records of space [${space.space.value}] contain entity type [${removed.name}], which is not placeable"
+      )
+      ColumnStates.check(store = store, entityType = registry.byName(removed.name), state = removed)
+      ColumnStates.candidates(registry, removed).foreach { candidate =>
+        candidate.entityType.placement.foreach(_.oriented(candidate.variant, candidate.orientation))
+      }
+    }
   }
 
   private def validate(module: GameModule, spaces: Seq[SpaceId]): Unit = {
@@ -198,46 +321,11 @@ object Simulation {
     requireUnique(kind = "migration schema", values = module.migrations.map(_.fromSchema))
   }
 
-  private def restoreColumns(store: EntityStore, entityType: EntityType, state: EntityTypeState): Unit = {
-    val declared = entityType.columns.sortBy(_.name)
-    val saved = state.columns.sortBy(_.name)
-    require(
-      saved.map(_.name) == declared.map(_.name),
-      s"Saved columns [${saved.map(_.name).mkString(", ")}] of entity type [${entityType.name}] do not match its columns [${declared.map(_.name).mkString(", ")}]"
-    )
-    declared.zip(saved).foreach((column, values) => restoreColumn(store, column, values, state.entities))
-  }
-
-  private def restoreColumn(store: EntityStore, column: Column, state: ColumnState, entities: Vector[EntityId]): Unit =
-    (column, state) match {
-      case (column: Column.OfInt, ColumnState.IntValues(_, values)) => write(column, entities, values)(store.set(column, _, _))
-      case (column: Column.OfFixed, ColumnState.FixedValues(_, values)) =>
-        write(column, entities, values)(store.set(column, _, _))
-      case (column: Column.OfLong, ColumnState.LongValues(_, values)) => write(column, entities, values)(store.set(column, _, _))
-      case (column: Column.OfTick, ColumnState.TickValues(_, values)) => write(column, entities, values)(store.set(column, _, _))
-      case (column: Column.OfEntityId, ColumnState.EntityIdValues(_, values)) =>
-        write(column, entities, values)(store.set(column, _, _))
-      case (column: Column.OfBoolean, ColumnState.BooleanValues(_, values)) =>
-        write(column, entities, values)(store.set(column, _, _))
-      case _ =>
-        throw IllegalArgumentException(
-          s"Column [${column.owner.name}.${column.name}] does not match the saved kind [${state.productPrefix}]"
-        )
-    }
-
-  private def write[A](column: Column, entities: Vector[EntityId], values: Vector[A])(assign: (EntityId, A) => Unit): Unit = {
-    require(
-      values.size == entities.size,
-      s"Column [${column.owner.name}.${column.name}] has [${values.size}] values for [${entities.size}] entities"
-    )
-    entities.lazyZip(values).foreach(assign)
-  }
-
   private def restoreScheduler(state: SimulationState.Space, tick: Tick, settings: SimulationSettings): Scheduler = {
     requireCanonical(entries = s"The entities of space [${state.space.value}]", values = state.entities)
     requireCanonical(entries = s"The wake-ups of space [${state.space.value}]", values = state.wakes.map(_._1))
     requireCanonical(entries = s"The notifications of space [${state.space.value}]", values = state.notified)
-    val scheduler = Scheduler(settings.wheelSize, tick, settings.initialCapacity)
+    val scheduler = Scheduler(wheelSize = settings.wheelSize, start = tick, initialCapacity = settings.initialCapacity)
     val members = SortedSet.from(state.entities)
     def member(id: EntityId): EntityId = {
       require(members.contains(id), s"Entity [${id.value}] is not in space [${state.space.value}]")

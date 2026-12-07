@@ -40,10 +40,10 @@ class TestbedBenchmark {
   def setup(): Unit = {
     module = BenchmarkScale.module(scale)
     simulation = Simulation.create(
-      module,
+      module = module,
       seed = 42L,
-      Seq(space),
-      SimulationSettings(partitions = 1, wheelSize = 256, initialCapacity = 1024)
+      spaces = Seq(space),
+      settings = SimulationSettings(partitions = 1, wheelSize = 256, initialCapacity = 1024)
     )
     (0 until 500).foreach(_ => simulation.step())
     println(s"\n  after warm-up: ${counts()}")

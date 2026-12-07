@@ -33,8 +33,13 @@ class ObservabilitySpec extends AnyFlatSpec with Matchers {
     var calls = 0L
     val collected = mutable.ListBuffer.empty[TickMetrics]
     val loop = TickLoop(
-      Simulation.create(TestbedModule(clusters = 1), seed = 5L, Seq(SpaceId(0), SpaceId(1)), SaveScenarios.settings),
-      TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 2),
+      initial = Simulation.create(
+        module = TestbedModule(clusters = 1),
+        seed = 5L,
+        spaces = Seq(SpaceId(0), SpaceId(1)),
+        settings = SaveScenarios.settings
+      ),
+      settings = TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 2),
       clock = () => {
         calls += 1L
         calls
@@ -75,8 +80,13 @@ class ObservabilitySpec extends AnyFlatSpec with Matchers {
       recording.enable("owe.Stage")
       recording.start()
       val loop = TickLoop(
-        Simulation.create(TestbedModule(clusters = 1), seed = 5L, Seq(SpaceId(0)), SaveScenarios.settings),
-        TickLoop.Settings(1.second, latency = 0L, maxCatchUp = 2)
+        initial = Simulation.create(
+          module = TestbedModule(clusters = 1),
+          seed = 5L,
+          spaces = Seq(SpaceId(0)),
+          settings = SaveScenarios.settings
+        ),
+        settings = TickLoop.Settings(tickDuration = 1.second, latency = 0L, maxCatchUp = 2)
       )
       loop.submit(setTax(SpaceId(0)))
       loop.runOnce()
@@ -120,8 +130,16 @@ class ObservabilitySpec extends AnyFlatSpec with Matchers {
       LogLevel.values.map(sink.enabled).toList shouldBe List(false, false, true, true, true)
 
       logger.setLevel(Level.ALL)
-      LogLevel.values.foreach(level => sink.write(level, Tick(3L), SpaceId(1), EntityId(index = 2, generation = 0), s"$level"))
-      sink.write(LogLevel.Info, Tick(4L), SpaceId(0), EntityId.Empty, "system")
+      LogLevel.values.foreach(level =>
+        sink.write(
+          level = level,
+          tick = Tick(3L),
+          space = SpaceId(1),
+          entity = EntityId(index = 2, generation = 0),
+          message = s"$level"
+        )
+      )
+      sink.write(level = LogLevel.Info, tick = Tick(4L), space = SpaceId(0), entity = EntityId.Empty, message = "system")
 
       records.map(record => (record.getLevel, record.getMessage)).toList shouldBe List(
         (Level.FINER, "tick=3 space=1 entity=2 Trace"),
@@ -136,5 +154,5 @@ class ObservabilitySpec extends AnyFlatSpec with Matchers {
   }
 
   private def setTax(space: SpaceId): InputAction =
-    TestbedActions.setTax(Tick(0L), PlayerId(0), 1L, space, percent = 10)
+    TestbedActions.setTax(tick = Tick(0L), player = PlayerId(0), sequence = 1L, space = space, percent = 10)
 }

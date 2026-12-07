@@ -13,19 +13,27 @@ final class TestbedSystems(types: TestbedTypes, parameters: TestbedParameters) {
   import types.Home
   import types.Market
 
-  object Calendar extends SimulationSystem[Unit]("testbed.calendar", SystemStage.Start, parameters.dayLength, 0L) {
+  object Calendar
+      extends SimulationSystem[Unit](
+        name = "testbed.calendar",
+        stage = SystemStage.Start,
+        cadence = parameters.dayLength,
+        offset = 0L
+      ) {
     override def compute(context: SystemView.Compute): Unit = ()
 
     override def commit(context: SystemView.Commit, result: Unit): Unit =
-      context.foreach(City)(city => context.set(City.day, city, (context.tick.value / parameters.dayLength).toInt))
+      context.foreach(City)(city =>
+        context.set(column = City.day, entity = city, value = (context.tick.value / parameters.dayLength).toInt)
+      )
   }
 
   object Pricing
       extends SimulationSystem[Vector[(EntityId, Fixed)]](
-        "testbed.pricing",
-        SystemStage.AfterBuildings,
-        parameters.pricingCadence,
-        0L
+        name = "testbed.pricing",
+        stage = SystemStage.AfterBuildings,
+        cadence = parameters.pricingCadence,
+        offset = 0L
       ) {
     override def compute(context: SystemView.Compute): Vector[(EntityId, Fixed)] = {
       val prices = Vector.newBuilder[(EntityId, Fixed)]
@@ -37,11 +45,16 @@ final class TestbedSystems(types: TestbedTypes, parameters: TestbedParameters) {
     }
 
     override def commit(context: SystemView.Commit, result: Vector[(EntityId, Fixed)]): Unit =
-      result.foreach((market, price) => context.set(Market.price, market, price))
+      result.foreach((market, price) => context.set(column = Market.price, entity = market, value = price))
   }
 
   object Census
-      extends SimulationSystem[(Int, Int)]("testbed.census", SystemStage.End, parameters.censusCadence, parameters.censusOffset) {
+      extends SimulationSystem[(Int, Int)](
+        name = "testbed.census",
+        stage = SystemStage.End,
+        cadence = parameters.censusCadence,
+        offset = parameters.censusOffset
+      ) {
     override def compute(context: SystemView.Compute): (Int, Int) = {
       var residents = 0
       context.foreach(Home)(home => residents += context.get(Home.population, home))
@@ -57,9 +70,9 @@ final class TestbedSystems(types: TestbedTypes, parameters: TestbedParameters) {
       }
       context.foreach(City) { city =>
         val tax = residents.toLong * context.get(City.taxPercent, city).toLong / 100L
-        context.set(City.censusPopulation, city, residents)
-        context.set(City.census, city, context.tick)
-        context.set(City.treasury, city, context.get(City.treasury, city) + tax)
+        context.set(column = City.censusPopulation, entity = city, value = residents)
+        context.set(column = City.census, entity = city, value = context.tick)
+        context.set(column = City.treasury, entity = city, value = context.get(City.treasury, city) + tax)
         context.wake(city)
         context.emit(TestbedEvents.CensusTaken(city, residents))
         context.log.info(s"census residents=$residents tax=$tax")
@@ -73,11 +86,11 @@ final class TestbedSystems(types: TestbedTypes, parameters: TestbedParameters) {
     override def handle(context: SystemView.Commit, event: Event): Unit =
       event match {
         case TestbedEvents.PopulationChanged(city, delta) =>
-          context.set(City.population, city, context.get(City.population, city) + delta)
+          context.set(column = City.population, entity = city, value = context.get(City.population, city) + delta)
         case TestbedEvents.CensusTaken(city, residents) =>
           val reached = residents / parameters.milestoneStep
           if (reached > context.get(City.milestones, city)) {
-            context.set(City.milestones, city, reached)
+            context.set(column = City.milestones, entity = city, value = reached)
             context.emit(TestbedEvents.MilestoneReached(city, reached))
           }
         case TestbedEvents.MilestoneReached(_, _) => ()

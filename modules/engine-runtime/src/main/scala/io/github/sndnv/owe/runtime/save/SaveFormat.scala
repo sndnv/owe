@@ -4,12 +4,11 @@ import com.google.protobuf.ByteString
 import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.protocol.save.Save
 import io.github.sndnv.owe.protocol.save.SaveHeader
+import io.github.sndnv.owe.runtime.config.ConfigHash
 import io.github.sndnv.owe.simulation.Simulation
 import io.github.sndnv.owe.simulation.SimulationSettings
 
-import java.security.MessageDigest
-
-final class SaveFormat(schemaVersion: Int, migrations: Seq[EngineMigration]) {
+final class SaveFormat(schemaVersion: Int, migrations: Seq[EngineMigration], val configHash: ByteString = ConfigHash.Empty) {
   require(schemaVersion > 0, s"Save schema version must be positive but [$schemaVersion] provided")
   migrations.foreach { migration =>
     require(
@@ -22,6 +21,9 @@ final class SaveFormat(schemaVersion: Int, migrations: Seq[EngineMigration]) {
     s"Duplicate engine migrations found: [${migrations.map(_.fromSchema).mkString(", ")}]"
   )
 
+  def withConfigHash(hash: ByteString): SaveFormat =
+    SaveFormat(schemaVersion = schemaVersion, migrations = migrations, configHash = hash)
+
   def write(simulation: Simulation): Array[Byte] = {
     val state = simulation.snapshot()
     val header = SaveHeader(
@@ -30,7 +32,7 @@ final class SaveFormat(schemaVersion: Int, migrations: Seq[EngineMigration]) {
       module = simulation.module.id.value,
       moduleSchema = simulation.module.schemaVersion,
       moduleBehavior = simulation.module.behaviorVersion,
-      configHash = SaveFormat.ConfigHash,
+      configHash = configHash,
       episode = "",
       seed = state.seed
     )
@@ -51,21 +53,34 @@ final class SaveFormat(schemaVersion: Int, migrations: Seq[EngineMigration]) {
       s"The save was written by a newer version of module [${header.module}] (schema [${header.moduleSchema}], behavior [${header.moduleBehavior}])"
     )
     val state = SaveSections.toState(
-      upgrade(kind = "engine", save, header.engineSchema, schemaVersion, migrations.map(step => step.fromSchema -> step.migrate))
+      upgrade(
+        kind = "engine",
+        value = save,
+        from = header.engineSchema,
+        to = schemaVersion,
+        steps = migrations.map(step => step.fromSchema -> step.migrate)
+      )
     )
     val entityTypes = upgrade(
       kind = s"module [${module.id.value}]",
-      state.entityTypes,
-      header.moduleSchema,
-      module.schemaVersion,
-      module.migrations.map(step => step.fromSchema -> step.migrate)
+      value = state.entityTypes,
+      from = header.moduleSchema,
+      to = module.schemaVersion,
+      steps = module.migrations.map(step => step.fromSchema -> step.migrate)
     )
+    val spaces =
+      if (header.moduleSchema < module.schemaVersion) state.spaces.map(_.copy(undo = Vector.empty))
+      else state.spaces
     LoadedSave(
-      simulation = Simulation.restore(module, state.copy(entityTypes = entityTypes), settings),
+      simulation = Simulation.restore(
+        module = module,
+        state = state.copy(spaces = spaces, entityTypes = entityTypes),
+        settings = settings
+      ),
       header = header,
       behaviorChanged = header.engineBehavior < Simulation.BehaviorVersion ||
         header.moduleBehavior < module.behaviorVersion ||
-        header.configHash != SaveFormat.ConfigHash
+        header.configHash != configHash
     )
   }
 
@@ -79,9 +94,7 @@ final class SaveFormat(schemaVersion: Int, migrations: Seq[EngineMigration]) {
 }
 
 object SaveFormat {
-  val SchemaVersion: Int = 1
+  val SchemaVersion: Int = 2
 
-  val ConfigHash: ByteString = ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(Array.emptyByteArray))
-
-  val Current: SaveFormat = SaveFormat(SchemaVersion, migrations = Seq.empty)
+  val Current: SaveFormat = SaveFormat(SchemaVersion, migrations = Seq(EngineMigration.AddSpaceMaps))
 }

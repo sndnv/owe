@@ -4,10 +4,15 @@ import io.github.sndnv.owe.api.core.Tick
 import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.entity.WakeRequest
 import io.github.sndnv.owe.api.event.Event
+import io.github.sndnv.owe.api.map.MapSize
+import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemStage
 import io.github.sndnv.owe.api.system.SystemView
+import io.github.sndnv.owe.simulation.map.MapContent
+import io.github.sndnv.owe.simulation.map.MapStore
+import io.github.sndnv.owe.simulation.map.TestLayers
 import io.github.sndnv.owe.simulation.tick.RunnerFixture.Note
 import io.github.sndnv.owe.simulation.tick.RunnerFixture.Signal
 import org.scalatest.flatspec.AnyFlatSpec
@@ -57,22 +62,31 @@ class PartitionIndependenceSpec extends AnyFlatSpec with Matchers {
     import fixture.trace
 
     val purpose = RandomPurpose("scenario")
+    fixture.mapStore = Some(MapStore(MapContent.flat(MapSize(width = 8, height = 2)), TestLayers.registry))
     val shops = (0 until 4).map(_ => create(Shop))
     val houses = (0 until 6).map { position =>
       val house = create(House)
-      store.set(House.peer, house, shops(position % shops.size))
+      store.set(column = House.peer, id = house, value = shops(position % shops.size))
       house
     }
-    (0 until 6).foreach { position =>
+    val grounds = (0 until 6).map { position =>
       val ground = create(Ground)
-      store.set(Ground.peer, ground, houses(position))
+      store.set(column = Ground.peer, id = ground, value = houses(position))
+      ground
     }
 
     systems = Seq(
       TestSystem("levy", SystemStage.Start) { context =>
-        context.foreach(Ground)(ground => context.set(Ground.score, ground, (context.tick.value % 5L).toInt))
+        context.foreach(Ground)(ground =>
+          context.set(column = Ground.score, entity = ground, value = (context.tick.value % 5L).toInt)
+        )
+        context.set(
+          layer = TestLayers.count,
+          tile = TileCoordinate(x = (context.tick.value % 8L).toInt, y = 0),
+          value = (context.tick.value % 7L).toInt
+        )
       },
-      new SimulationSystem[(Int, Int)]("census", SystemStage.End, 4L, 1L) {
+      new SimulationSystem[(Int, Int)](name = "census", stage = SystemStage.End, cadence = 4L, offset = 1L) {
         override def compute(context: SystemView.Compute): (Int, Int) = {
           var total = 0
           context.foreach(House)(house => total += context.get(House.value, house))
@@ -83,7 +97,7 @@ class PartitionIndependenceSpec extends AnyFlatSpec with Matchers {
           val (total, picked) = result
           var position = 0
           context.foreach(House) { house =>
-            context.set(House.score, house, total % 97)
+            context.set(column = House.score, entity = house, value = total % 97)
             if (position == picked) context.wake(house)
             position += 1
           }
@@ -94,8 +108,9 @@ class PartitionIndependenceSpec extends AnyFlatSpec with Matchers {
     handlers = Seq(
       TestHandler("tally") { (context, event) =>
         event match {
-          case Arrived(home) if context.isAlive(home) => context.set(House.score, home, context.get(House.score, home) + 1)
-          case _                                      => ()
+          case Arrived(home) if context.isAlive(home) =>
+            context.set(column = House.score, entity = home, value = context.get(House.score, home) + 1)
+          case _ => ()
         }
       },
       TestHandler("observer")()
@@ -106,7 +121,8 @@ class PartitionIndependenceSpec extends AnyFlatSpec with Matchers {
       val next = context.tick.value + 1L
       entityType match {
         case Ground =>
-          context.set(Ground.value, context.get(Ground.value) + 1)
+          val tile = TileCoordinate(x = context.self.index % 8, y = 0)
+          context.set(Ground.value, context.get(Ground.value) + 1 + context.get(TestLayers.count, tile))
           if (random.nextInt(3) == 0 || context.get(Ground.score) == 0) context.send(context.get(Ground.peer), Note("rain"))
           WakeRequest.at(Tick(next + random.nextInt(4).toLong))
         case House =>
@@ -154,7 +170,8 @@ class PartitionIndependenceSpec extends AnyFlatSpec with Matchers {
       Map("shop" -> store.count(Shop, space), "house" -> store.count(House, space), "walker" -> store.count(Walker, space))
     val houseStates =
       houses.map(house => s"house ${house.index} ${store.get(House.value, house)} ${store.get(House.score, house)}")
-    (trace.toList ++ houseStates, counts)
+    val groundStates = grounds.map(ground => s"ground ${ground.index} ${store.get(Ground.value, ground)}")
+    (trace.toList ++ houseStates ++ groundStates ++ fixture.mapStore.map(_.state.toString), counts)
   }
 }
 

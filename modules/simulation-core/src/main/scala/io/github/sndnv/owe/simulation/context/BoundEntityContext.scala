@@ -13,17 +13,20 @@ import io.github.sndnv.owe.api.log.SimulationLog
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.random.RandomStream
 import io.github.sndnv.owe.simulation.log.LogSink
+import io.github.sndnv.owe.simulation.map.SpaceTiles
 import io.github.sndnv.owe.simulation.random.RandomStreams
 import io.github.sndnv.owe.simulation.store.EntityStore
 import io.github.sndnv.owe.simulation.tick.Outbox
 
 private[simulation] abstract class BoundEntityContext(
   store: EntityStore,
+  protected val tiles: Option[SpaceTiles],
   seed: Long,
   stage: Int,
   purposes: Seq[RandomPurpose],
   sink: LogSink
-) extends EntityContext {
+) extends EntityContext
+    with BoundMapReads {
   private var bound: Boolean = false
   private var boundSelf: EntityId = EntityId.Empty
   private var boundTick: Tick = Tick(0L)
@@ -57,12 +60,14 @@ private[simulation] abstract class BoundEntityContext(
   override def get(column: Column.OfEntityId): EntityId = store.get(column, self)
   override def get(column: Column.OfBoolean): Boolean = store.get(column, self)
 
-  override def set(column: Column.OfInt, value: Int): Unit = store.set(column, writable(column), value)
-  override def set(column: Column.OfFixed, value: Fixed): Unit = store.set(column, writable(column), value)
-  override def set(column: Column.OfLong, value: Long): Unit = store.set(column, writable(column), value)
-  override def set(column: Column.OfTick, value: Tick): Unit = store.set(column, writable(column), value)
-  override def set(column: Column.OfEntityId, value: EntityId): Unit = store.set(column, writable(column), value)
-  override def set(column: Column.OfBoolean, value: Boolean): Unit = store.set(column, writable(column), value)
+  override def set(column: Column.OfInt, value: Int): Unit = store.set(column = column, id = writable(column), value = value)
+  override def set(column: Column.OfFixed, value: Fixed): Unit = store.set(column = column, id = writable(column), value = value)
+  override def set(column: Column.OfLong, value: Long): Unit = store.set(column = column, id = writable(column), value = value)
+  override def set(column: Column.OfTick, value: Tick): Unit = store.set(column = column, id = writable(column), value = value)
+  override def set(column: Column.OfEntityId, value: EntityId): Unit =
+    store.set(column = column, id = writable(column), value = value)
+  override def set(column: Column.OfBoolean, value: Boolean): Unit =
+    store.set(column = column, id = writable(column), value = value)
 
   override def random(purpose: RandomPurpose): RandomStream = {
     requireBound()
@@ -73,7 +78,7 @@ private[simulation] abstract class BoundEntityContext(
     outbox.despawns += self
 
   override def emit(event: Event): Unit =
-    outbox.events += Outbox.EventRecord(self, nextSequence(), event)
+    outbox.events += Outbox.EventRecord(source = self, sequence = nextSequence(), event = event)
 
   override val log: SimulationLog = new SimulationLog {
     override protected def enabled(level: LogLevel): Boolean = {
@@ -81,7 +86,8 @@ private[simulation] abstract class BoundEntityContext(
       sink.enabled(level)
     }
 
-    override protected def write(level: LogLevel, message: String): Unit = sink.write(level, tick, space, self, message)
+    override protected def write(level: LogLevel, message: String): Unit =
+      sink.write(level = level, tick = tick, space = space, entity = self, message = message)
   }
 
   protected def bindTo(self: EntityId, tick: Tick, space: SpaceId, outbox: Outbox): Unit = {
@@ -91,7 +97,7 @@ private[simulation] abstract class BoundEntityContext(
     boundSpace = space
     boundOutbox = outbox
     sequence = 0
-    streams.reset(tick, self.value, stage)
+    streams.reset(tick = tick, subject = self.value, stage = stage)
   }
 
   protected def outbox: Outbox = {

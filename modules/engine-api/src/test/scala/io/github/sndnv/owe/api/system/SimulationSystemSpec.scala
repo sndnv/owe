@@ -31,7 +31,12 @@ class SimulationSystemSpec extends AnyFlatSpec with Matchers {
 
 object SimulationSystemSpec {
   final class TestSystem(systemCadence: Long, systemOffset: Long)
-      extends SimulationSystem[Unit]("test.system", SystemStage.End, systemCadence, systemOffset) {
+      extends SimulationSystem[Unit](
+        name = "test.system",
+        stage = SystemStage.End,
+        cadence = systemCadence,
+        offset = systemOffset
+      ) {
     override def compute(context: SystemView.Compute): Unit = ()
 
     override def commit(context: SystemView.Commit, result: Unit): Unit = ()

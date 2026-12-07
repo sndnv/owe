@@ -2,10 +2,13 @@ package io.github.sndnv.owe.api.entity
 
 import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.entity.column.ColumnWriter
+import io.github.sndnv.owe.api.map.Footprint
+import io.github.sndnv.owe.api.placement.Placement
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 class EntityTypeSpec extends AnyFlatSpec with Matchers {
+  import EntityTypeSpec.PlaceableType
   import EntityTypeSpec.SystemsType
   import EntityTypeSpec.TestType
 
@@ -41,6 +44,29 @@ class EntityTypeSpec extends AnyFlatSpec with Matchers {
     TestType.since.default shouldBe 0L
     TestType.target.default shouldBe EntityId.Empty.value
   }
+
+  it should "not be placeable unless it has a placement" in {
+    TestType.placement shouldBe None
+    TestType.engineColumns shouldBe None
+  }
+
+  "A placeable EntityType" should "declare the engine's columns before its own" in {
+    val columns = PlaceableType.engineColumns.map(_.all).getOrElse(Seq.empty)
+
+    PlaceableType.columns.map(_.name) shouldBe List(
+      "owe.origin",
+      "owe.orientation",
+      "owe.variant",
+      "owe.faction",
+      "owe.parent",
+      "owe.slot",
+      "count"
+    )
+    PlaceableType.columns.take(6) shouldBe columns
+    columns.map(_.writer).distinct shouldBe Seq(ColumnWriter.Engine)
+    PlaceableType.engineColumns.map(_.parent.default) shouldBe Some(EntityId.Empty.value)
+    PlaceableType.count.position shouldBe 5
+  }
 }
 
 object EntityTypeSpec {
@@ -52,6 +78,17 @@ object EntityTypeSpec {
     val target: Column.OfEntityId = entityColumn("target")
     val active: Column.OfBoolean = booleanColumn("active")
     val level: Column.OfInt = intColumn("level", ColumnWriter.Systems)
+
+    override def update(context: EntityContext.Update): WakeRequest = WakeRequest.Never
+  }
+
+  object PlaceableType
+      extends EntityType(
+        name = "test.placeable",
+        phase = Phase.Buildings,
+        placement = Some(Placement(Vector(Placement.Variant(Footprint.rectangle(width = 2, height = 1)))))
+      ) {
+    val count: Column.OfInt = intColumn("count")
 
     override def update(context: EntityContext.Update): WakeRequest = WakeRequest.Never
   }

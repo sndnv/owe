@@ -12,18 +12,33 @@ import io.github.sndnv.owe.api.entity.SpawnContext
 import io.github.sndnv.owe.api.entity.WakeRequest
 import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.entity.column.ColumnWriter
+import io.github.sndnv.owe.api.placement.SplitPart
 import io.github.sndnv.owe.api.random.RandomPurpose
+import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.log.LogSink
+import io.github.sndnv.owe.simulation.map.SpaceTiles
 import io.github.sndnv.owe.simulation.store.EntityStore
 import io.github.sndnv.owe.simulation.tick.Outbox
 
-private[simulation] final class BoundUpdateContext(store: EntityStore, seed: Long, purposes: Seq[RandomPurpose], sink: LogSink)
-    extends BoundEntityContext(store, seed, stage = BoundUpdateContext.Stage, purposes, sink)
+private[simulation] final class BoundUpdateContext(
+  store: EntityStore,
+  spaceTiles: Option[SpaceTiles],
+  seed: Long,
+  purposes: Seq[RandomPurpose],
+  sink: LogSink
+) extends BoundEntityContext(
+      store = store,
+      tiles = spaceTiles,
+      seed = seed,
+      stage = BoundUpdateContext.Stage,
+      purposes = purposes,
+      sink = sink
+    )
     with EntityContext.Update {
   private var boundPhase: Phase = Phase.Terrain
 
   def bind(self: EntityId, tick: Tick, space: SpaceId, phase: Phase, outbox: Outbox): Unit = {
-    bindTo(self, tick, space, outbox)
+    bindTo(self = self, tick = tick, space = space, outbox = outbox)
     boundPhase = phase
   }
 
@@ -44,11 +59,68 @@ private[simulation] final class BoundUpdateContext(store: EntityStore, seed: Lon
       !store.isAlive(target) || store.spaceOf(target) == space,
       s"Entity [${self.value}] cannot send messages to entity [${target.value}] in another space"
     )
-    outbox.messages += Outbox.Envelope(target, self, nextSequence(), message)
+    outbox.messages += Outbox.Envelope(target = target, source = self, sequence = nextSequence(), message = message)
   }
 
-  override def spawn(entityType: EntityType, wake: WakeRequest)(initializer: SpawnContext => Unit): Unit =
-    outbox.spawns += Outbox.SpawnRequest(self, nextSequence(), entityType, wake, initializer)
+  override def spawn(entityType: EntityType, wake: WakeRequest)(initializer: SpawnContext => Unit): Unit = {
+    require(entityType.placement.isEmpty, s"Entity type [${entityType.name}] is placeable, so it must be placed, not spawned")
+    outbox.spawns += Outbox.SpawnRequest(
+      source = self,
+      sequence = nextSequence(),
+      entityType = entityType,
+      wake = wake,
+      initializer = initializer
+    )
+  }
+
+  override def grow(variant: Int): Unit =
+    change(variant = variant, absorbed = Vector.empty, parts = Vector.empty)((_, _) => ())
+
+  override def merge(others: Vector[EntityId], variant: Int)(onMerge: (SystemView, SpawnContext) => Unit): Unit = {
+    val current = self
+    val entityType = store.typeOf(current)
+    require(
+      others.nonEmpty && others.distinct.size == others.size && !others.contains(current),
+      s"Entity [${current.value}] must merge with distinct other entities but [${others.map(_.value).mkString(", ")}] provided"
+    )
+    others.foreach { other =>
+      require(
+        store.isAlive(other) && store.spaceOf(other) == space && (store.typeOf(other) eq entityType),
+        s"Entity [${current.value}] cannot merge with entity [${other.value}], which is not a live [${entityType.name}] in space [${space.value}]"
+      )
+    }
+    change(variant = variant, absorbed = others, parts = Vector.empty)(onMerge)
+  }
+
+  override def split(variant: Int, parts: Vector[SplitPart])(onSplit: (SystemView, SpawnContext) => Unit): Unit = {
+    require(parts.nonEmpty, s"Entity [${self.value}] must split into at least one part")
+    change(variant = variant, absorbed = Vector.empty, parts = parts)(onSplit)
+  }
+
+  private def change(variant: Int, absorbed: Vector[EntityId], parts: Vector[SplitPart])(
+    initializer: (SystemView, SpawnContext) => Unit
+  ): Unit = {
+    val current = self
+    val entityType = store.typeOf(current)
+    val variants = entityType.placement match {
+      case Some(placement) => placement.variants.size
+      case None            =>
+        throw IllegalArgumentException(s"Entity type [${entityType.name}] is not placeable, so its footprint cannot change")
+    }
+    val requested = variant +: parts.map(_.variant)
+    require(
+      requested.forall(found => found >= 0 && found < variants),
+      s"Variants of entity [${current.value}] must be in [0, $variants) but [${requested.mkString(", ")}] provided"
+    )
+    outbox.changes += Outbox.FootprintChange(
+      initiator = current,
+      sequence = nextSequence(),
+      variant = variant,
+      absorbed = absorbed,
+      parts = parts,
+      initializer = initializer
+    )
+  }
 
   private def readable(column: Column, entity: EntityId): EntityId = {
     val current = self
@@ -57,7 +129,7 @@ private[simulation] final class BoundUpdateContext(store: EntityStore, seed: Lon
       s"Entity [${current.value}] cannot read entity [${entity.value}] in another space"
     )
     require(
-      entity == current || column.writer == ColumnWriter.Systems || store.typeOf(entity).phase != boundPhase,
+      entity == current || column.writer != ColumnWriter.Entity || store.typeOf(entity).phase != boundPhase,
       s"Entity [${current.value}] cannot read entity [${entity.value}], which is updated in the same phase [$boundPhase]"
     )
     entity

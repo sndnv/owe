@@ -1,5 +1,6 @@
 package io.github.sndnv.owe.runtime.replay
 
+import com.google.protobuf.ByteString
 import io.github.sndnv.owe.protocol.replay.Replay
 
 import java.nio.file.Files
@@ -17,28 +18,43 @@ object GoldenReplayRecorder {
     Files.createDirectories(directory)
     val recordings = Goldens.all.map { golden =>
       val file = directory.resolve(s"${golden.name}.replay")
-      val recorded = Goldens.record(golden)
+      val recorded = golden.record()
       val stored = Option.when(Files.exists(file))(Replay.parseFrom(Files.readAllBytes(file)))
       println(
         stored
-          .fold(s"${golden.name}: new golden with [${recorded.checksums.size}] checkpoints")(describe(golden.name, _, recorded))
+          .fold(s"${golden.name}: new golden with [${recorded.checksums.size}] checkpoints")(previous =>
+            describe(name = golden.name, stored = previous, recorded = recorded)
+          )
       )
       (golden.name, file, recorded, stored)
     }
-    val unversioned = recordings.collect {
-      case (name, _, recorded, Some(stored)) if stored != recorded && versions(stored) == versions(recorded) => name
+    val selected = select(recordings = recordings.map((name, _, recorded, stored) => (name, recorded, stored)), force = force)
+    recordings
+      .filter((name, _, _, _) => selected.contains(name))
+      .foreach((_, file, recorded, _) => Files.write(file, recorded.toByteArray))
+  }
+
+  private[replay] def select(recordings: Seq[(String, Replay, Option[Replay])], force: Boolean): Seq[String] = {
+    val changed = recordings.filter((_, recorded, stored) => stored.forall(changes(_, recorded)))
+    val unversioned = changed.collect {
+      case (name, recorded, Some(stored)) if behaviorOf(stored) == behaviorOf(recorded) => name
     }
     require(
       force || unversioned.isEmpty,
-      s"Goldens [${unversioned.mkString(", ")}] changed without an engine or module version change; nothing was written"
+      s"Goldens [${unversioned.mkString(", ")}] changed without an engine behavior, module behavior or config change; nothing was written"
     )
-    recordings.foreach((_, file, recorded, _) => Files.write(file, recorded.toByteArray))
+    changed.map((name, _, _) => name)
   }
 
-  private def versions(replay: Replay): (Int, Int, Int, Int) = {
+  private[replay] def behaviorOf(replay: Replay): (Int, Int, ByteString) = {
     val header = replay.getInitial.getHeader
-    (header.engineSchema, header.engineBehavior, header.moduleSchema, header.moduleBehavior)
+    (header.engineBehavior, header.moduleBehavior, header.configHash)
   }
+
+  private def changes(stored: Replay, recorded: Replay): Boolean =
+    stored.batches != recorded.batches || stored.checksums != recorded.checksums ||
+      stored.subsystems != recorded.subsystems || stored.end != recorded.end ||
+      behaviorOf(stored) != behaviorOf(recorded)
 
   private def describe(name: String, stored: Replay, recorded: Replay): String = {
     val storedChecksums = checksums(stored)
@@ -54,8 +70,18 @@ object GoldenReplayRecorder {
         }
     }
     val changedTicks = ticks.count(tick => storedChecksums.get(tick) != recordedChecksums.get(tick))
+    val (storedEngine, storedModule, storedHash) = behaviorOf(stored)
+    val (recordedEngine, recordedModule, recordedHash) = behaviorOf(recorded)
     val notes = Seq(
-      Option.when(stored.initial != recorded.initial)("  initial save changed"),
+      Option.when(storedEngine != recordedEngine)(s"  engine behavior changed: [$storedEngine] -> [$recordedEngine]"),
+      Option.when(storedModule != recordedModule)(s"  module behavior changed: [$storedModule] -> [$recordedModule]"),
+      Option.when(storedHash != recordedHash)("  config hash changed"),
+      Option.when(stored.initial != recorded.initial) {
+        val storedSchema = stored.getInitial.getHeader.engineSchema
+        val recordedSchema = recorded.getInitial.getHeader.engineSchema
+        if (storedSchema != recordedSchema) s"  initial save schema: [$storedSchema] -> [$recordedSchema]"
+        else "  initial save changed"
+      },
       Option.when(stored.batches != recorded.batches)("  inputs changed"),
       Option.when(stored.end != recorded.end)(s"  end changed: [${stored.end}] -> [${recorded.end}]")
     ).flatten

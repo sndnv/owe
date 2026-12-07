@@ -28,12 +28,12 @@ class EntityStoreSpec extends AnyFlatSpec with Matchers {
     val house = store.spawn(House, space)
     val walker = store.spawn(Walker, space)
 
-    store.set(House.population, house, 12)
-    store.set(House.rate, house, Fixed.ratio(1, 2))
-    store.set(House.total, house, Long.MaxValue)
-    store.set(House.since, house, Tick(42L))
-    store.set(House.resident, house, walker)
-    store.set(House.occupied, house, true)
+    store.set(column = House.population, id = house, value = 12)
+    store.set(column = House.rate, id = house, value = Fixed.ratio(1, 2))
+    store.set(column = House.total, id = house, value = Long.MaxValue)
+    store.set(column = House.since, id = house, value = Tick(42L))
+    store.set(column = House.resident, id = house, value = walker)
+    store.set(column = House.occupied, id = house, value = true)
 
     store.get(House.population, house) shouldBe 12
     store.get(House.rate, house) shouldBe Fixed.ratio(1, 2)
@@ -49,10 +49,10 @@ class EntityStoreSpec extends AnyFlatSpec with Matchers {
     val second = store.spawn(House, space)
     val third = store.spawn(House, space)
 
-    store.set(House.population, first, 1)
-    store.set(House.population, second, 2)
-    store.set(House.resident, second, first)
-    store.set(House.population, third, 3)
+    store.set(column = House.population, id = first, value = 1)
+    store.set(column = House.population, id = second, value = 2)
+    store.set(column = House.resident, id = second, value = first)
+    store.set(column = House.population, id = third, value = 3)
 
     store.despawn(second)
     val fourth = store.spawn(House, space)
@@ -91,6 +91,28 @@ class EntityStoreSpec extends AnyFlatSpec with Matchers {
     store.count(House, space) shouldBe 1
   }
 
+  it should "visit the entities of a type and space in index order, up to the index limit at the start of the visit" in {
+    val store = createStore()
+    val first = store.spawn(House, space)
+    val walker = store.spawn(Walker, space)
+    val second = store.spawn(House, space)
+    store.spawn(House, SpaceId(1))
+    store.despawn(walker)
+
+    val visited = List.newBuilder[EntityId]
+    val spawned = List.newBuilder[EntityId]
+    store.foreach(House, space) { house =>
+      if (house == first) {
+        spawned += store.spawn(House, space)
+        spawned += store.spawn(House, space)
+      }
+      visited += house
+    }
+
+    spawned.result().map(_.index) shouldBe List(walker.index, 4)
+    visited.result() shouldBe List(first, spawned.result().head, second)
+  }
+
   it should "track which entities are alive" in {
     val store = createStore()
     val house = store.spawn(House, space)
@@ -107,8 +129,8 @@ class EntityStoreSpec extends AnyFlatSpec with Matchers {
     val houses = List.fill(5)(store.spawn(House, space))
     val walkers = List.fill(3)(store.spawn(Walker, space))
 
-    houses.zipWithIndex.foreach((house, position) => store.set(House.population, house, position))
-    walkers.zipWithIndex.foreach((walker, position) => store.set(Walker.steps, walker, position * 10))
+    houses.zipWithIndex.foreach((house, position) => store.set(column = House.population, id = house, value = position))
+    walkers.zipWithIndex.foreach((walker, position) => store.set(column = Walker.steps, id = walker, value = position * 10))
 
     houses.map(store.get(House.population, _)) shouldBe List(0, 1, 2, 3, 4)
     walkers.map(store.get(Walker.steps, _)) shouldBe List(0, 10, 20)
@@ -120,7 +142,7 @@ class EntityStoreSpec extends AnyFlatSpec with Matchers {
     val walker = store.spawn(Walker, space)
 
     an[IllegalArgumentException] should be thrownBy store.get(House.population, walker)
-    an[IllegalArgumentException] should be thrownBy store.set(House.population, walker, 1)
+    an[IllegalArgumentException] should be thrownBy store.set(column = House.population, id = walker, value = 1)
   }
 
   it should "reject entities that are not alive" in {
@@ -132,7 +154,7 @@ class EntityStoreSpec extends AnyFlatSpec with Matchers {
     an[IllegalArgumentException] should be thrownBy store.despawn(house)
     an[IllegalArgumentException] should be thrownBy store.typeOf(house)
     an[IllegalArgumentException] should be thrownBy store.spaceOf(house)
-    an[IllegalArgumentException] should be thrownBy store.set(House.population, house, 1)
+    an[IllegalArgumentException] should be thrownBy store.set(column = House.population, id = house, value = 1)
     an[IllegalArgumentException] should be thrownBy store.get(House.population, EntityId.Empty)
   }
 

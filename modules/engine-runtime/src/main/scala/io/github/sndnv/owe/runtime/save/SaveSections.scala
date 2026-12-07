@@ -1,18 +1,18 @@
 package io.github.sndnv.owe.runtime.save
 
-import io.github.sndnv.owe.api.core.Fixed
 import io.github.sndnv.owe.api.core.SpaceId
 import io.github.sndnv.owe.api.core.Tick
 import io.github.sndnv.owe.api.entity.EntityId
-import io.github.sndnv.owe.api.module.migration.ColumnState
+import io.github.sndnv.owe.api.input.PlayerId
+import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.module.migration.EntityTypeState
 import io.github.sndnv.owe.protocol.save.AllocatorSection
-import io.github.sndnv.owe.protocol.save.ColumnKind
-import io.github.sndnv.owe.protocol.save.ColumnSection
 import io.github.sndnv.owe.protocol.save.EntityTypeSection
+import io.github.sndnv.owe.protocol.save.MapSection
 import io.github.sndnv.owe.protocol.save.Save
 import io.github.sndnv.owe.protocol.save.SaveHeader
 import io.github.sndnv.owe.protocol.save.SpaceSection
+import io.github.sndnv.owe.protocol.save.UndoRecordSection
 import io.github.sndnv.owe.simulation.SimulationState
 
 private[runtime] object SaveSections {
@@ -27,16 +27,12 @@ private[runtime] object SaveSections {
           entities = space.entities.map(_.value),
           wakeEntities = space.wakes.map(_._1.value),
           wakeTicks = space.wakes.map(_._2.value),
-          notified = space.notified.map(_.value)
+          notified = space.notified.map(_.value),
+          map = space.map.map(toMapSection),
+          undo = space.undo.map(toUndoRecordSection)
         )
       },
-      entityTypes = state.entityTypes.map { entityType =>
-        EntityTypeSection(
-          name = entityType.name,
-          entities = entityType.entities.map(_.value),
-          columns = entityType.columns.map(toColumnSection)
-        )
-      }
+      entityTypes = state.entityTypes.map(toEntityTypeSection)
     )
 
   def toState(save: Save): SimulationState =
@@ -54,38 +50,62 @@ private[runtime] object SaveSections {
           space = SpaceId(space.id),
           entities = space.entities.toVector.map(EntityId.fromValue),
           wakes = space.wakeEntities.toVector.lazyZip(space.wakeTicks).map((id, tick) => EntityId.fromValue(id) -> Tick(tick)),
-          notified = space.notified.toVector.map(EntityId.fromValue)
+          notified = space.notified.toVector.map(EntityId.fromValue),
+          map = space.map.map(toSpaceMap),
+          undo = space.undo.toVector.map(toUndoRecord)
         )
       },
-      entityTypes = save.entityTypes.toVector.map { entityType =>
-        EntityTypeState(
-          name = entityType.name,
-          entities = entityType.entities.toVector.map(EntityId.fromValue),
-          columns = entityType.columns.toVector.map(toColumnState)
-        )
-      }
+      entityTypes = save.entityTypes.toVector.map(toEntityTypeState)
     )
 
-  private def toColumnSection(column: ColumnState): ColumnSection =
-    column match {
-      case ColumnState.IntValues(name, values)   => ColumnSection(name, ColumnKind.COLUMN_KIND_INT, ints = values)
-      case ColumnState.FixedValues(name, values) => ColumnSection(name, ColumnKind.COLUMN_KIND_FIXED, ints = values.map(_.raw))
-      case ColumnState.LongValues(name, values)  => ColumnSection(name, ColumnKind.COLUMN_KIND_LONG, longs = values)
-      case ColumnState.TickValues(name, values)  => ColumnSection(name, ColumnKind.COLUMN_KIND_TICK, longs = values.map(_.value))
-      case ColumnState.EntityIdValues(name, values) =>
-        ColumnSection(name, ColumnKind.COLUMN_KIND_ENTITY_ID, longs = values.map(_.value))
-      case ColumnState.BooleanValues(name, values) => ColumnSection(name, ColumnKind.COLUMN_KIND_BOOLEAN, booleans = values)
-    }
+  private def toEntityTypeSection(entityType: EntityTypeState): EntityTypeSection =
+    EntityTypeSection(
+      name = entityType.name,
+      entities = entityType.entities.map(_.value),
+      columns = entityType.columns.map(ColumnSections.toSection)
+    )
 
-  private def toColumnState(column: ColumnSection): ColumnState =
-    column.kind match {
-      case ColumnKind.COLUMN_KIND_INT       => ColumnState.IntValues(column.name, column.ints.toVector)
-      case ColumnKind.COLUMN_KIND_FIXED     => ColumnState.FixedValues(column.name, column.ints.toVector.map(Fixed.fromRaw))
-      case ColumnKind.COLUMN_KIND_LONG      => ColumnState.LongValues(column.name, column.longs.toVector)
-      case ColumnKind.COLUMN_KIND_TICK      => ColumnState.TickValues(column.name, column.longs.toVector.map(Tick(_)))
-      case ColumnKind.COLUMN_KIND_ENTITY_ID =>
-        ColumnState.EntityIdValues(column.name, column.longs.toVector.map(EntityId.fromValue))
-      case ColumnKind.COLUMN_KIND_BOOLEAN => ColumnState.BooleanValues(column.name, column.booleans.toVector)
-      case other => throw IllegalArgumentException(s"Column [${column.name}] has an unknown kind [$other]")
-    }
+  private def toEntityTypeState(entityType: EntityTypeSection): EntityTypeState =
+    EntityTypeState(
+      name = entityType.name,
+      entities = entityType.entities.toVector.map(EntityId.fromValue),
+      columns = entityType.columns.toVector.map(ColumnSections.toState)
+    )
+
+  private def toUndoRecordSection(record: SimulationState.UndoRecord): UndoRecordSection =
+    UndoRecordSection(
+      player = record.player.value,
+      sequence = record.sequence,
+      tick = record.tick.value,
+      price = record.price,
+      created = record.created.map(_.value),
+      removed = record.removed.map(toEntityTypeSection)
+    )
+
+  private def toUndoRecord(record: UndoRecordSection): SimulationState.UndoRecord =
+    SimulationState.UndoRecord(
+      player = PlayerId(record.player),
+      sequence = record.sequence,
+      tick = Tick(record.tick),
+      price = record.price,
+      created = record.created.toVector.map(EntityId.fromValue),
+      removed = record.removed.toVector.map(toEntityTypeState)
+    )
+
+  private def toMapSection(map: SimulationState.SpaceMap): MapSection =
+    MapSection(
+      width = map.size.width,
+      height = map.size.height,
+      heights = map.heights,
+      layers = map.layers.map(ColumnSections.toSection),
+      versions = map.versions
+    )
+
+  private def toSpaceMap(map: MapSection): SimulationState.SpaceMap =
+    SimulationState.SpaceMap(
+      size = MapSize(width = map.width, height = map.height),
+      heights = map.heights.toVector,
+      layers = map.layers.toVector.map(ColumnSections.toState),
+      versions = map.versions.toVector
+    )
 }

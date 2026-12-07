@@ -7,5 +7,5 @@ object DecayingCounter {
     Math.max(0L, level.toLong - decay.boundaries(since, now)).toInt
 
   def add(level: Int, since: Tick, now: Tick, decay: Decay, delta: Int, cap: Int): Int =
-    Math.min(cap.toLong, value(level, since, now, decay).toLong + delta.toLong).toInt
+    Math.min(cap.toLong, value(level = level, since = since, now = now, decay = decay).toLong + delta.toLong).toInt
 }

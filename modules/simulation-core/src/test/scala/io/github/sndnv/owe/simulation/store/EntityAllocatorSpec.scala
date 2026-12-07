@@ -98,11 +98,11 @@ class EntityAllocatorSpec extends AnyFlatSpec with Matchers {
     val state = SimulationState.Allocator(generations = Vector(1, 0), free = Vector(1))
 
     EntityAllocator
-      .restore(state, live = Seq(EntityId(index = 0, generation = 1)), initialCapacity = 4)
+      .restore(state = state, live = Seq(EntityId(index = 0, generation = 1)), initialCapacity = 4)
       .isAlive(EntityId(index = 0, generation = 1)) shouldBe true
 
     an[IllegalArgumentException] should be thrownBy EntityAllocator.restore(
-      state,
+      state = state,
       live = Seq(EntityId(index = 0, generation = 0)),
       initialCapacity = 4
     )
@@ -110,7 +110,7 @@ class EntityAllocatorSpec extends AnyFlatSpec with Matchers {
 
   it should "reject restoring the empty entity ID as alive" in {
     an[IllegalArgumentException] should be thrownBy EntityAllocator.restore(
-      SimulationState.Allocator(generations = Vector(0), free = Vector.empty),
+      state = SimulationState.Allocator(generations = Vector(0), free = Vector.empty),
       live = Seq(EntityId.Empty),
       initialCapacity = 4
     )
@@ -120,11 +120,11 @@ class EntityAllocatorSpec extends AnyFlatSpec with Matchers {
     val state = SimulationState.Allocator(generations = Vector(0), free = Vector.empty)
 
     EntityAllocator
-      .restore(state, live = Seq(EntityId(index = 0, generation = 0)), initialCapacity = 4)
+      .restore(state = state, live = Seq(EntityId(index = 0, generation = 0)), initialCapacity = 4)
       .isAlive(EntityId(index = 0, generation = 0)) shouldBe true
 
     an[IllegalArgumentException] should be thrownBy EntityAllocator.restore(
-      state,
+      state = state,
       live = Seq(EntityId(index = 0, generation = 0), EntityId(index = 1, generation = 0)),
       initialCapacity = 4
     )

@@ -11,6 +11,8 @@ class WakeRequestSpec extends AnyFlatSpec with Matchers {
     request.isTimed shouldBe true
     request.tick shouldBe Tick(42L)
     request.value shouldBe 42L
+    WakeRequest.at(Tick(0L)).isTimed shouldBe true
+    WakeRequest.at(Tick(0L)).tick shouldBe Tick(0L)
   }
 
   it should "support untimed requests" in {
