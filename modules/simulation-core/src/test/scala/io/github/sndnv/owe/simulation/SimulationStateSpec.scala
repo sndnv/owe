@@ -24,6 +24,10 @@ import io.github.sndnv.owe.api.module.ModuleId
 import io.github.sndnv.owe.api.module.migration.ColumnState
 import io.github.sndnv.owe.api.module.migration.EntityTypeState
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.movement.CostProfile
+import io.github.sndnv.owe.api.movement.MovementLayer
+import io.github.sndnv.owe.api.movement.PathingSettings
+import io.github.sndnv.owe.api.movement.Transition
 import io.github.sndnv.owe.api.placement.PlacementCondition
 import io.github.sndnv.owe.api.placement.PlacementHandler
 import io.github.sndnv.owe.api.placement.UndoSettings
@@ -66,7 +70,8 @@ class SimulationStateSpec extends AnyFlatSpec with Matchers {
               versions = Vector(3L)
             )
           ),
-          undo = Vector.empty
+          undo = Vector.empty,
+          movement = None
         ),
         SimulationState.Space(
           space = SpaceId(1),
@@ -74,7 +79,8 @@ class SimulationStateSpec extends AnyFlatSpec with Matchers {
           wakes = Vector(nests(1) -> Tick(2L)),
           notified = Vector(nests(1)),
           map = None,
-          undo = Vector.empty
+          undo = Vector.empty,
+          movement = None
         )
       ),
       entityTypes = Vector(
@@ -185,7 +191,8 @@ class SimulationStateSpec extends AnyFlatSpec with Matchers {
           wakes = Vector.empty,
           notified = Vector.empty,
           map = None,
-          undo = Vector.empty
+          undo = Vector.empty,
+          movement = None
         )
       )
     )
@@ -279,7 +286,8 @@ class SimulationStateSpec extends AnyFlatSpec with Matchers {
           wakes = valid.spaces.flatMap(_.wakes).sortBy(_._1),
           notified = valid.spaces.flatMap(_.notified).sorted,
           map = valid.spaces(0).map,
-          undo = Vector.empty
+          undo = Vector.empty,
+          movement = None
         )
       )
     )
@@ -384,6 +392,10 @@ object SimulationStateSpec {
     override val entityTypes: Seq[EntityType] = Seq(Nest, Ant)
     override val tileLayers: Seq[TileLayer] = Ground.layers
     override val areaEffects: Seq[AreaEffect] = Seq.empty
+    override val movementLayers: Seq[MovementLayer] = Seq.empty
+    override val costProfiles: Seq[CostProfile] = Seq.empty
+    override val transitions: Seq[Transition] = Seq.empty
+    override val pathingSettings: PathingSettings = PathingSettings.Disabled
     override val placementConditions: Seq[PlacementCondition] = Seq.empty
     override val placementHandler: PlacementHandler = PlacementHandler.Free
     override val undoSettings: UndoSettings = UndoSettings.Disabled

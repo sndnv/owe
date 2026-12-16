@@ -1,5 +1,10 @@
 package io.github.sndnv.owe.lint
 
+import it.unimi.dsi.fastutil.ints.IntHeapPriorityQueue
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet
+import it.unimi.dsi.fastutil.longs.Long2IntRBTreeMap
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
+import it.unimi.dsi.fastutil.longs.LongArrayList
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -29,6 +34,17 @@ class HashOrderedCollectionsSpec extends AnyFlatSpec with Matchers {
   it should "reject values typed as Java map and set interfaces" in {
     errors('{ java.util.Collections.emptySet[Int]() }) shouldBe rejected
     errors('{ java.util.Collections.emptyMap[Int, Int]() }) shouldBe rejected
+  }
+
+  it should "reject fastutil hash collections" in {
+    errors('{ new IntOpenHashSet() }) shouldBe rejected
+    errors('{ new Long2LongOpenHashMap() }) shouldBe rejected
+  }
+
+  it should "allow fastutil sorted maps, heaps and lists" in {
+    errors('{ new Long2IntRBTreeMap() }) shouldBe empty
+    errors('{ new IntHeapPriorityQueue() }) shouldBe empty
+    errors('{ new LongArrayList() }) shouldBe empty
   }
 
   it should "reject hash-ordered parameters" in {

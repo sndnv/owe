@@ -3,11 +3,13 @@ package io.github.sndnv.owe.api.entity
 import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.entity.column.ColumnWriter
 import io.github.sndnv.owe.api.map.Footprint
+import io.github.sndnv.owe.api.movement.Movement
 import io.github.sndnv.owe.api.placement.Placement
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 class EntityTypeSpec extends AnyFlatSpec with Matchers {
+  import EntityTypeSpec.MobileType
   import EntityTypeSpec.PlaceableType
   import EntityTypeSpec.SystemsType
   import EntityTypeSpec.TestType
@@ -50,6 +52,23 @@ class EntityTypeSpec extends AnyFlatSpec with Matchers {
     TestType.engineColumns shouldBe None
   }
 
+  it should "not move unless it has a movement" in {
+    TestType.movement shouldBe None
+    MobileType(Phase.Walkers).movement shouldBe Some(Movement(profile = "test.walker", speed = 64))
+  }
+
+  "A mobile EntityType" should "be updated in the walker phase" in {
+    an[IllegalArgumentException] should be thrownBy MobileType(Phase.Terrain)
+    an[IllegalArgumentException] should be thrownBy MobileType(Phase.Buildings)
+  }
+
+  it should "not be placeable" in {
+    an[IllegalArgumentException] should be thrownBy MobileType(
+      typePhase = Phase.Walkers,
+      typePlacement = Some(Placement(Vector(Placement.Variant(Footprint.rectangle(width = 1, height = 1)))))
+    )
+  }
+
   "A placeable EntityType" should "declare the engine's columns before its own" in {
     val columns = PlaceableType.engineColumns.map(_.all).getOrElse(Seq.empty)
 
@@ -90,6 +109,16 @@ object EntityTypeSpec {
       ) {
     val count: Column.OfInt = intColumn("count")
 
+    override def update(context: EntityContext.Update): WakeRequest = WakeRequest.Never
+  }
+
+  class MobileType(typePhase: Phase, typePlacement: Option[Placement] = None)
+      extends EntityType(
+        name = "test.mobile",
+        phase = typePhase,
+        placement = typePlacement,
+        movement = Some(Movement(profile = "test.walker", speed = 64))
+      ) {
     override def update(context: EntityContext.Update): WakeRequest = WakeRequest.Never
   }
 

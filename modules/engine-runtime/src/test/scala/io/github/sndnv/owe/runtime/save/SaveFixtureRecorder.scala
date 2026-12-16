@@ -1,7 +1,5 @@
 package io.github.sndnv.owe.runtime.save
 
-import io.github.sndnv.owe.game.testbed.TestbedModule
-
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
@@ -9,10 +7,7 @@ import java.nio.file.StandardOpenOption
 object SaveFixtureRecorder {
   def main(args: Array[String]): Unit = {
     val directory = Path.of(args.headOption.getOrElse("modules/engine-runtime/src/test/resources/saves"))
-    val fixtures = Vector(
-      directory.resolve("plots-v2.save") -> SaveFormat.Current.write(SaveScenarios.plots()),
-      directory.resolve("testbed-v2.save") -> SaveFormat.Current.write(SaveScenarios.testbed(TestbedModule(clusters = 2)))
-    )
+    val fixtures = Vector(directory.resolve("trails-v3.save") -> SaveFormat.Current.write(SaveScenarios.trails()))
     val existing = fixtures.map(_._1).filter(Files.exists(_))
     require(existing.isEmpty, s"Fixtures [${existing.mkString(", ")}] already exist; nothing was written")
     Files.createDirectories(directory)

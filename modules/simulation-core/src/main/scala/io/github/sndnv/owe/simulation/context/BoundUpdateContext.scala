@@ -12,6 +12,10 @@ import io.github.sndnv.owe.api.entity.SpawnContext
 import io.github.sndnv.owe.api.entity.WakeRequest
 import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.entity.column.ColumnWriter
+import io.github.sndnv.owe.api.map.TileLayer
+import io.github.sndnv.owe.api.movement.Goal
+import io.github.sndnv.owe.api.movement.Hub
+import io.github.sndnv.owe.api.movement.Roaming
 import io.github.sndnv.owe.api.placement.SplitPart
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SystemView
@@ -60,6 +64,60 @@ private[simulation] final class BoundUpdateContext(
       s"Entity [${self.value}] cannot send messages to entity [${target.value}] in another space"
     )
     outbox.messages += Outbox.Envelope(target = target, source = self, sequence = nextSequence(), message = message)
+  }
+
+  override def route(goal: Goal, priority: Int, shared: Boolean): Unit = {
+    val current = self
+    boundTiles.checkRoute(walker = current, goal = goal, shared = shared)
+    outbox.movements += Outbox.MovementRequest.Route(
+      walker = current,
+      sequence = nextSequence(),
+      goal = goal,
+      priority = priority,
+      shared = shared
+    )
+  }
+
+  override def roam(roaming: Roaming, home: EntityId, priority: Int): Unit = {
+    val current = self
+    boundTiles.checkRoam(walker = current, roaming = roaming, home = home)
+    outbox.movements += Outbox.MovementRequest.Roam(
+      walker = current,
+      sequence = nextSequence(),
+      roaming = roaming,
+      home = home,
+      priority = priority
+    )
+  }
+
+  override def stamp(layer: TileLayer.OfInt, range: Int, value: Int): Unit = {
+    val spaceTiles = boundTiles
+    val tiles = spaceTiles.checkStamp(walker = self, layer = layer, range = range)
+    stamped(() => spaceTiles.stamp(layer = layer, tiles = tiles, value = value))
+  }
+
+  override def stamp(layer: TileLayer.OfLong, range: Int, value: Long): Unit = {
+    val spaceTiles = boundTiles
+    val tiles = spaceTiles.checkStamp(walker = self, layer = layer, range = range)
+    stamped(() => spaceTiles.stamp(layer = layer, tiles = tiles, value = value))
+  }
+
+  override def stamp(layer: TileLayer.OfTick, range: Int, value: Tick): Unit = {
+    val spaceTiles = boundTiles
+    val tiles = spaceTiles.checkStamp(walker = self, layer = layer, range = range)
+    stamped(() => spaceTiles.stamp(layer = layer, tiles = tiles, value = value))
+  }
+
+  override def declareHub(layer: String, profile: String, direction: Hub.Direction): Unit = {
+    val hub = Hub(entity = self, layer = layer, profile = profile, direction = direction)
+    boundTiles.checkHub(hub): Unit
+    outbox.hubs += Outbox.HubChange(hub = hub, sequence = nextSequence(), declared = true)
+  }
+
+  override def removeHub(layer: String, profile: String, direction: Hub.Direction): Unit = {
+    val hub = Hub(entity = self, layer = layer, profile = profile, direction = direction)
+    boundTiles.keyOf(hub): Unit
+    outbox.hubs += Outbox.HubChange(hub = hub, sequence = nextSequence(), declared = false)
   }
 
   override def spawn(entityType: EntityType, wake: WakeRequest)(initializer: SpawnContext => Unit): Unit = {
@@ -121,6 +179,9 @@ private[simulation] final class BoundUpdateContext(
       initializer = initializer
     )
   }
+
+  private def stamped(write: () => Unit): Unit =
+    outbox.stamps += Outbox.Stamp(walker = self, sequence = nextSequence(), write = write)
 
   private def readable(column: Column, entity: EntityId): EntityId = {
     val current = self

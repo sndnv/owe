@@ -14,10 +14,21 @@ import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.api.module.migration.ColumnState
 import io.github.sndnv.owe.api.module.migration.EntityTypeState
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.movement.Hub
+import io.github.sndnv.owe.api.movement.MovementStatus
+import io.github.sndnv.owe.api.movement.Roaming
 import io.github.sndnv.owe.game.testbed.TestbedFactory
 import io.github.sndnv.owe.game.testbed.TestbedModule
 import io.github.sndnv.owe.protocol.save.ColumnKind
+import io.github.sndnv.owe.protocol.save.GoalSection
+import io.github.sndnv.owe.protocol.save.HubDirectionKind
+import io.github.sndnv.owe.protocol.save.HubSection
+import io.github.sndnv.owe.protocol.save.JunctionChoiceKind
 import io.github.sndnv.owe.protocol.save.MapSection
+import io.github.sndnv.owe.protocol.save.MovementEntrySection
+import io.github.sndnv.owe.protocol.save.MovementLayerSection
+import io.github.sndnv.owe.protocol.save.MovementSection
+import io.github.sndnv.owe.protocol.save.MovementStatusKind
 import io.github.sndnv.owe.protocol.save.Save
 import io.github.sndnv.owe.protocol.save.SaveHeader
 import io.github.sndnv.owe.runtime.config.ConfigHash
@@ -39,7 +50,7 @@ class SaveFormatSpec extends AnyFlatSpec with Matchers {
 
   "A SaveFormat" should "write the engine's and the module's versions into the header" in {
     Save.parseFrom(SaveFormat.Current.write(SaveScenarios.crates())).getHeader shouldBe SaveHeader(
-      engineSchema = 2,
+      engineSchema = 3,
       engineBehavior = 1,
       module = "crates",
       moduleSchema = 1,
@@ -91,23 +102,136 @@ class SaveFormatSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "read stored saves and write them back unchanged" in {
-    val testbed = fixture("testbed-v2.save")
-    val plots = fixture("plots-v2.save")
+    val trails = fixture("trails-v3.save")
 
-    SaveFormat.Current.write(
-      SaveFormat.Current.read(bytes = testbed, module = TestbedModule(clusters = 2), settings = settings).simulation
-    ) shouldBe testbed
-    SaveFormat.Current.write(SaveFormat.Current.read(bytes = plots, module = Plots(), settings = settings).simulation) shouldBe
-      plots
+    SaveFormat.Current.write(SaveFormat.Current.read(bytes = trails, module = Trails(), settings = settings).simulation) shouldBe
+      trails
+    Save.parseFrom(trails).spaces.map(_.movement.isDefined) shouldBe Seq(true, false)
   }
 
-  it should "migrate stored saves of the previous engine schema" in {
-    val loaded =
-      SaveFormat.Current.read(bytes = fixture("testbed-v1.save"), module = TestbedModule(clusters = 2), settings = settings)
+  it should "migrate stored saves of earlier engine schemas" in {
+    def migrates(name: String, schema: Int, module: GameModule, expected: String): Assertion = {
+      val loaded = SaveFormat.Current.read(bytes = fixture(name), module = module, settings = settings)
 
-    loaded.header.engineSchema shouldBe 1
-    loaded.behaviorChanged shouldBe false
-    SaveFormat.Current.write(loaded.simulation) shouldBe fixture("testbed-v2.save")
+      loaded.header.engineSchema shouldBe schema
+      loaded.behaviorChanged shouldBe false
+      val stored = Save.parseFrom(fixture(expected))
+      Save.parseFrom(SaveFormat.Current.write(loaded.simulation)) shouldBe
+        stored.copy(header = stored.header.map(_.copy(engineSchema = SaveFormat.SchemaVersion)))
+    }
+
+    migrates(name = "testbed-v1.save", schema = 1, module = TestbedModule(clusters = 2), expected = "testbed-v2.save")
+    migrates(name = "testbed-v2.save", schema = 2, module = TestbedModule(clusters = 2), expected = "testbed-v2.save")
+    migrates(name = "plots-v2.save", schema = 2, module = Plots(), expected = "plots-v2.save")
+  }
+
+  it should "load saves with movement state that continue exactly like the original simulation" in {
+    val original = SaveScenarios.trails()
+    original.snapshot().spaces.map(_.movement.isDefined) shouldBe Vector(true, false)
+
+    val loaded = SaveFormat.Current.read(
+      bytes = SaveFormat.Current.write(original),
+      module = Trails(),
+      settings = SimulationSettings(partitions = 2, wheelSize = 4, initialCapacity = 1)
+    )
+
+    loaded.simulation.snapshot() shouldBe original.snapshot()
+    loaded.simulation.caches() shouldBe original.caches()
+
+    (0 until 20).foreach { _ =>
+      original.step()
+      loaded.simulation.step()
+    }
+
+    SaveFormat.Current.write(loaded.simulation) shouldBe SaveFormat.Current.write(original)
+  }
+
+  it should "reject saves with invalid movement state" in {
+    def withMovement(edit: Option[MovementSection] => Option[MovementSection]): Array[Byte] = {
+      val save = Save.parseFrom(fixture("trails-v3.save"))
+      save.copy(spaces = save.spaces.map(space => space.copy(movement = edit(space.movement)))).toByteArray
+    }
+    def layers(edit: Seq[MovementLayerSection] => Seq[MovementLayerSection]): Array[Byte] =
+      withMovement(_.map(section => section.copy(layers = edit(section.layers))))
+
+    noException should be thrownBy SaveFormat.Current.read(bytes = withMovement(identity), module = Trails(), settings = settings)
+    rejects(withMovement(_ => None), module = Trails())
+    rejects(withMovement(_ => Some(MovementSection())), module = Trails())
+    rejects(layers(_.reverse), module = Trails())
+    rejects(layers(_.map(layer => layer.copy(versions = layer.versions.drop(1)))), module = Trails())
+    rejects(layers(_.map(layer => layer.copy(versions = layer.versions.map(_ => -1L)))), module = Trails())
+  }
+
+  it should "load saves with walkers in every movement status, some between two tiles, that continue exactly like the original simulation" in {
+    val original = SaveScenarios.rovers()
+    val entries = original.snapshot().spaces.head.movement.map(_.entries).getOrElse(Vector.empty)
+    entries.map(_.status).toSet shouldBe MovementStatus.values.toSet
+    entries.flatMap(_.goal).map(_.getClass.getSimpleName).toSet shouldBe Set("ToTile", "ToEntity", "BestOf")
+    entries.exists(entry => entry.step > 0 && entry.progress > 0) shouldBe true
+    entries.exists(entry => entry.held && entry.progress > 0) shouldBe true
+    entries.exists(entry => entry.denied > 0 && entry.status == MovementStatus.Roaming) shouldBe true
+    entries.filter(_.shared).map(_.status).toSet shouldBe Set(MovementStatus.Moving)
+    entries.flatMap(_.roam).map(_.choice).toSet shouldBe Roaming.JunctionChoice.values.toSet
+    original.snapshot().spaces.head.movement.map(_.hubs.map(_.direction)) shouldBe Some(Hub.Direction.values.toVector)
+
+    val loaded = SaveFormat.Current.read(
+      bytes = SaveFormat.Current.write(original),
+      module = Rovers(),
+      settings = SimulationSettings(partitions = 2, wheelSize = 4, initialCapacity = 1)
+    )
+
+    loaded.simulation.snapshot() shouldBe original.snapshot()
+    loaded.simulation.caches() shouldBe original.caches()
+
+    (0 until 20).foreach { _ =>
+      original.step()
+      loaded.simulation.step()
+    }
+
+    SaveFormat.Current.write(loaded.simulation) shouldBe SaveFormat.Current.write(original)
+  }
+
+  it should "reject saves with invalid movement entries" in {
+    def withEntries(edit: Seq[MovementEntrySection] => Seq[MovementEntrySection]): Array[Byte] = {
+      val save = Save.parseFrom(SaveFormat.Current.write(SaveScenarios.rovers()))
+      save
+        .copy(spaces = save.spaces.map { space =>
+          space.copy(movement = space.movement.map(section => section.copy(entries = edit(section.entries))))
+        })
+        .toByteArray
+    }
+
+    noException should be thrownBy SaveFormat.Current.read(bytes = withEntries(identity), module = Rovers(), settings = settings)
+    rejects(withEntries(_.map(_.copy(status = MovementStatusKind.MOVEMENT_STATUS_KIND_UNSPECIFIED))), module = Rovers())
+    rejects(withEntries(_.map(entry => entry.copy(goal = entry.goal.map(_ => GoalSection())))), module = Rovers())
+    rejects(withEntries(_.map(entry => entry.copy(versions = entry.versions :+ 1L))), module = Rovers())
+    rejects(withEntries(_.map(entry => entry.copy(progress = -1))), module = Rovers())
+    rejects(withEntries(_.map(entry => entry.copy(shared = entry.goal.exists(_.kind.isEntity)))), module = Rovers())
+    rejects(
+      withEntries(
+        _.map(entry => entry.copy(roam = entry.roam.map(_.copy(choice = JunctionChoiceKind.JUNCTION_CHOICE_KIND_UNSPECIFIED))))
+      ),
+      module = Rovers()
+    )
+    rejects(withEntries(_.map(entry => entry.copy(roam = entry.roam.map(_.copy(remaining = 0))))), module = Rovers())
+    rejects(withEntries(_.map(entry => entry.copy(held = true))), module = Rovers())
+    rejects(withEntries(_.map(entry => entry.copy(denied = -1))), module = Rovers())
+  }
+
+  it should "reject saves with invalid hubs" in {
+    def withHubs(edit: Seq[HubSection] => Seq[HubSection]): Array[Byte] = {
+      val save = Save.parseFrom(SaveFormat.Current.write(SaveScenarios.rovers()))
+      save
+        .copy(spaces = save.spaces.map { space =>
+          space.copy(movement = space.movement.map(section => section.copy(hubs = edit(section.hubs))))
+        })
+        .toByteArray
+    }
+
+    noException should be thrownBy SaveFormat.Current.read(bytes = withHubs(identity), module = Rovers(), settings = settings)
+    rejects(withHubs(_.map(_.copy(direction = HubDirectionKind.HUB_DIRECTION_KIND_UNSPECIFIED))), module = Rovers())
+    rejects(withHubs(_.map(_.copy(profile = "rovers.roaming"))), module = Rovers())
+    rejects(withHubs(_.reverse), module = Rovers())
   }
 
   it should "load saves with maps that continue exactly like the original simulation" in {
@@ -254,7 +378,7 @@ class SaveFormatSpec extends AnyFlatSpec with Matchers {
     val stored = fixture("crates-v1.save")
 
     rejects(edited(_.copy(header = None)))
-    rejects(withHeader(_.copy(engineSchema = 3)))
+    rejects(withHeader(_.copy(engineSchema = 4)))
     rejects(withHeader(_.copy(engineSchema = 0)))
     rejects(withHeader(_.copy(engineBehavior = 2)))
     rejects(withHeader(_.copy(module = "other")))

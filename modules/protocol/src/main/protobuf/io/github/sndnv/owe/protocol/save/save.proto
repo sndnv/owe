@@ -34,6 +34,95 @@ message SpaceSection {
   repeated int64 notified = 5;
   MapSection map = 6;
   repeated UndoRecordSection undo = 7;
+  MovementSection movement = 8;
+}
+
+message MovementSection {
+  repeated MovementLayerSection layers = 1;
+  repeated MovementEntrySection entries = 2;
+  repeated HubSection hubs = 3;
+}
+
+message HubSection {
+  int64 entity = 1;
+  string layer = 2;
+  string profile = 3;
+  HubDirectionKind direction = 4;
+}
+
+enum HubDirectionKind {
+  HUB_DIRECTION_KIND_UNSPECIFIED = 0;
+  HUB_DIRECTION_KIND_TO = 1;
+  HUB_DIRECTION_KIND_FROM = 2;
+}
+
+message MovementLayerSection {
+  string layer = 1;
+  repeated int64 versions = 2;
+}
+
+message MovementEntrySection {
+  int64 entity = 1;
+  int32 location = 2;
+  MovementStatusKind status = 3;
+  GoalSection goal = 4;
+  int32 priority = 5;
+  int64 requested = 6;
+  int64 target = 7;
+  repeated int32 path = 8;
+  repeated int32 version_keys = 9;
+  repeated int64 versions = 10;
+  int32 step = 11;
+  int32 progress = 12;
+  bool shared = 13;
+  RoamSection roam = 14;
+  int32 walks = 15;
+  bool held = 16;
+  int32 denied = 17;
+}
+
+message RoamSection {
+  int32 remaining = 1;
+  JunctionChoiceKind choice = 2;
+  int32 blocked = 3;
+  int32 extra = 4;
+}
+
+enum JunctionChoiceKind {
+  JUNCTION_CHOICE_KIND_UNSPECIFIED = 0;
+  JUNCTION_CHOICE_KIND_UNIFORM = 1;
+  JUNCTION_CHOICE_KIND_UNIFORM_WITHOUT_REVERSE = 2;
+}
+
+message GoalSection {
+  oneof kind {
+    TileGoalSection tile = 1;
+    int64 entity = 2;
+    CandidatesGoalSection candidates = 3;
+  }
+}
+
+message TileGoalSection {
+  string layer = 1;
+  int32 tile = 2;
+}
+
+message CandidatesGoalSection {
+  repeated int64 entities = 1;
+  int64 max_cost = 2;
+}
+
+enum MovementStatusKind {
+  MOVEMENT_STATUS_KIND_UNSPECIFIED = 0;
+  MOVEMENT_STATUS_KIND_IDLE = 1;
+  MOVEMENT_STATUS_KIND_WAITING = 2;
+  MOVEMENT_STATUS_KIND_MOVING = 3;
+  MOVEMENT_STATUS_KIND_ARRIVED = 4;
+  MOVEMENT_STATUS_KIND_FAILED = 5;
+  MOVEMENT_STATUS_KIND_GOAL_LOST = 6;
+  MOVEMENT_STATUS_KIND_ROAD_LOST = 7;
+  MOVEMENT_STATUS_KIND_ROAMING = 8;
+  MOVEMENT_STATUS_KIND_BLOCKED = 9;
 }
 
 message UndoRecordSection {

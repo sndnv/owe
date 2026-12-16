@@ -23,6 +23,10 @@ import io.github.sndnv.owe.api.module.EngineApi
 import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.api.module.ModuleId
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.movement.CostProfile
+import io.github.sndnv.owe.api.movement.MovementLayer
+import io.github.sndnv.owe.api.movement.PathingSettings
+import io.github.sndnv.owe.api.movement.Transition
 import io.github.sndnv.owe.api.placement.Candidate
 import io.github.sndnv.owe.api.placement.Condition
 import io.github.sndnv.owe.api.placement.DemolitionPlan
@@ -197,6 +201,10 @@ final class BoroughModule extends GameModule {
   override val entityTypes: Seq[EntityType] = Seq(Treasury, Road, Statue, Workshop, Hall, Gate, House)
   override val tileLayers: Seq[TileLayer] = Layers.layers
   override val areaEffects: Seq[AreaEffect] = Seq.empty
+  override val movementLayers: Seq[MovementLayer] = Seq.empty
+  override val costProfiles: Seq[CostProfile] = Seq.empty
+  override val transitions: Seq[Transition] = Seq.empty
+  override val pathingSettings: PathingSettings = PathingSettings.Disabled
   override val placementConditions: Seq[PlacementCondition] = Seq(Quota)
   override val placementHandler: PlacementHandler = Treasurer
   override val undoSettings: UndoSettings = UndoSettings(window = 10L, depth = 10)

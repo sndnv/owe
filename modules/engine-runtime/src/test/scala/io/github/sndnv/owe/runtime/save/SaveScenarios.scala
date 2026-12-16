@@ -36,6 +36,30 @@ object SaveScenarios {
     simulation
   }
 
+  def trails(ticks: Int = 12): Simulation = {
+    val simulation = Simulation.create(
+      module = Trails(),
+      seed = 7L,
+      spaces = Seq(space, SpaceId(1)),
+      settings = settings,
+      maps = SortedMap(space -> Trails.Terrain)
+    )
+    (0 until ticks).foreach(_ => simulation.step())
+    simulation
+  }
+
+  def rovers(ticks: Int = 14): Simulation = {
+    val simulation = Simulation.create(
+      module = Rovers(),
+      seed = 9L,
+      spaces = Seq(space, SpaceId(1)),
+      settings = settings,
+      maps = SortedMap(space -> Rovers.Terrain)
+    )
+    (0 until ticks).foreach(_ => simulation.step())
+    simulation
+  }
+
   def testbed(module: TestbedModule): Simulation = {
     val simulation = Simulation.create(module = module, seed = 11L, spaces = Seq(space), settings = settings)
     val player = PlayerId(0)

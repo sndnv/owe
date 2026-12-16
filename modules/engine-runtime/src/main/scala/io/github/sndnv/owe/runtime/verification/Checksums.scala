@@ -22,9 +22,10 @@ object Checksums {
       tick = Tick(save.tick),
       subsystems = SortedMap.from(
         Seq("seed" -> checksum(save.getHeader), "allocator" -> checksum(save.getAllocator)) ++
-          save.spaces.map(space => s"space/${space.id}" -> checksum(space.clearMap.clearUndo)) ++
+          save.spaces.map(space => s"space/${space.id}" -> checksum(space.clearMap.clearUndo.clearMovement)) ++
           save.spaces.flatMap(space => space.map.toSeq.flatMap(section => mapChecksums(s"map/${space.id}", section))) ++
           save.spaces.filter(_.map.isDefined).map(space => s"undo/${space.id}" -> checksum(SpaceSection(undo = space.undo))) ++
+          save.spaces.flatMap(space => space.movement.map(section => s"movement/${space.id}" -> checksum(section))) ++
           save.entityTypes.map(entityType => s"entity-type/${entityType.name}" -> checksum(entityType))
       )
     )

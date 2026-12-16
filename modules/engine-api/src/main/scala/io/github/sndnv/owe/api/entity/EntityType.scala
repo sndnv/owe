@@ -2,11 +2,23 @@ package io.github.sndnv.owe.api.entity
 
 import io.github.sndnv.owe.api.entity.column.Column
 import io.github.sndnv.owe.api.entity.column.ColumnWriter
+import io.github.sndnv.owe.api.movement.Movement
 import io.github.sndnv.owe.api.placement.Placement
 
 import scala.collection.mutable
 
-abstract class EntityType(val name: String, val phase: Phase, val placement: Option[Placement] = None) {
+abstract class EntityType(
+  val name: String,
+  val phase: Phase,
+  val placement: Option[Placement] = None,
+  val movement: Option[Movement] = None
+) {
+  require(
+    movement.isEmpty || phase == Phase.Walkers,
+    s"Entity type [$name] moves, so it must be updated in the [${Phase.Walkers}] phase, not in [$phase]"
+  )
+  require(movement.isEmpty || placement.isEmpty, s"Entity type [$name] moves, so it cannot be placed")
+
   final val typeKey: TypeKey = new TypeKey(name)
   private val declared = mutable.ArrayBuffer.empty[Column]
   private var intBacked = 0

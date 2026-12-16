@@ -12,6 +12,14 @@ import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.map.TileLayer
 import io.github.sndnv.owe.api.map.TileRectangle
+import io.github.sndnv.owe.api.movement.Goal
+import io.github.sndnv.owe.api.movement.Hub
+import io.github.sndnv.owe.api.movement.Location
+import io.github.sndnv.owe.api.movement.MovementStatus
+import io.github.sndnv.owe.api.movement.NetworkId
+import io.github.sndnv.owe.api.movement.Position
+import io.github.sndnv.owe.api.movement.Roaming
+import io.github.sndnv.owe.api.movement.Segment
 import io.github.sndnv.owe.api.placement.Placed
 import io.github.sndnv.owe.api.placement.SplitPart
 import io.github.sndnv.owe.api.random.RandomPurpose
@@ -56,6 +64,22 @@ trait EntityContext {
 
   def foreach(entityType: EntityType, area: TileRectangle)(visit: EntityId => Unit): Unit
 
+  def foreach(entityType: EntityType, area: TileRectangle, network: NetworkId)(visit: EntityId => Unit): Unit
+
+  def attachmentsOf(entity: EntityId): Vector[TileCoordinate]
+
+  def networkOf(entity: EntityId): NetworkId
+
+  def locationOf(entity: EntityId): Location
+
+  def statusOf(entity: EntityId): MovementStatus
+
+  def targetOf(entity: EntityId): EntityId
+
+  def positionOf(entity: EntityId): Position
+
+  def segmentOf(entity: EntityId): Option[Segment]
+
   def factionCount(chunk: Int, faction: FactionId): Int
 
   def effect(effect: AreaEffect, tile: TileCoordinate): Int
@@ -83,6 +107,20 @@ object EntityContext {
     def isAlive(entity: EntityId): Boolean
 
     def send(target: EntityId, message: Message): Unit
+
+    def route(goal: Goal, priority: Int, shared: Boolean): Unit
+
+    def roam(roaming: Roaming, home: EntityId, priority: Int): Unit
+
+    def stamp(layer: TileLayer.OfInt, range: Int, value: Int): Unit
+
+    def stamp(layer: TileLayer.OfLong, range: Int, value: Long): Unit
+
+    def stamp(layer: TileLayer.OfTick, range: Int, value: Tick): Unit
+
+    def declareHub(layer: String, profile: String, direction: Hub.Direction): Unit
+
+    def removeHub(layer: String, profile: String, direction: Hub.Direction): Unit
 
     def spawn(entityType: EntityType, wake: WakeRequest)(initializer: SpawnContext => Unit): Unit
 

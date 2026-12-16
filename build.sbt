@@ -21,6 +21,7 @@ lazy val versions = (
   scalaTest = "3.2.20",
   archUnit = "1.5.1",
   commonsRng = "1.7",
+  fastutil = "8.5.19",
   typesafeConfig = "1.4.10",
   jdk = "25"
 )
@@ -61,7 +62,8 @@ lazy val simulationCore = Project(id = "simulation-core", base = file("./modules
   .settings(mutationTested)
   .settings(
     libraryDependencies ++= Seq(
-      "org.apache.commons" % "commons-rng-core" % versions.commonsRng
+      "org.apache.commons" % "commons-rng-core" % versions.commonsRng,
+      "it.unimi.dsi"       % "fastutil-core"    % versions.fastutil
     )
   )
   .dependsOn(engineApi)
@@ -139,7 +141,8 @@ lazy val determinismLint = Project(id = "determinism-lint", base = file("./tools
   .settings(
     libraryDependencies ++= Seq(
       ("org.wartremover" % "wartremover"    % Wart.PluginVersion).cross(CrossVersion.full),
-      "org.scala-lang"  %% "scala3-staging" % scalaVersion.value % Test
+      "org.scala-lang"  %% "scala3-staging" % scalaVersion.value % Test,
+      "it.unimi.dsi"     % "fastutil-core"  % versions.fastutil  % Test
     ),
     Test / parallelExecution := false
   )
@@ -181,7 +184,8 @@ lazy val mutationTested: Seq[Def.Setting[?]] = Def.settings(
   strykerExcludedMutations := Seq("StringLiteral"),
   strykerThresholdsHigh    := 96,
   strykerThresholdsLow     := 96,
-  strykerThresholdsBreak   := 95
+  strykerThresholdsBreak   := 95,
+  strykerConcurrency       := Math.max(1, sys.runtime.availableProcessors() * 3 / 4)
 )
 
 lazy val commonSettings = Seq(
@@ -213,7 +217,12 @@ lazy val commonSettings = Seq(
 )
 
 addCommandAlias(
-  name = "validate",
+  name = "qa",
   value =
-    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; simulation-core/stryker; engine-api/stryker; engine-runtime/stryker; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
+    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
+)
+
+addCommandAlias(
+  name = "mutation",
+  value = "; clean; coverageOff; simulation-core/stryker; engine-api/stryker; engine-runtime/stryker"
 )

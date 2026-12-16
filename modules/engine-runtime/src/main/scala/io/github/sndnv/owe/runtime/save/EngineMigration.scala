@@ -14,4 +14,10 @@ object EngineMigration {
 
     override def migrate(save: Save): Save = save
   }
+
+  object AddMovement extends EngineMigration {
+    override val fromSchema: Int = 2
+
+    override def migrate(save: Save): Save = save
+  }
 }

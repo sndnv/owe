@@ -32,7 +32,9 @@ final class PlacementConditions(
   private val byName: SortedMap[String, PlacementCondition] =
     SortedMap.from(placementConditions.map(custom => custom.name -> custom))
 
-  registry.types.foreach(_.placement.foreach(placement => validate(placement.conditions)))
+  registry.types.foreach(_.placement.foreach(placement => validate(condition = placement.conditions, placement = placement)))
+
+  val hasCustom: Boolean = byName.nonEmpty
 
   def check(tiles: SpaceTiles, view: SystemView, candidate: Candidate, planned: PlannedPlacements): Option[String] = {
     val placement = placementOf(candidate)
@@ -122,6 +124,17 @@ final class PlacementConditions(
           near(tiles = tiles, types = types, distance = distance, positions = positions) ||
             planned.near(types = types, distance = distance, around = positions)
         )
+      case Condition.Attached(_) =>
+        val access = selected(selection = Condition.Tiles.Access, candidate = candidate, placement = placement)
+        failed(
+          tiles.attaches(
+            candidate = candidate,
+            sources =
+              if (access.isEmpty) selected(selection = Condition.Tiles.Footprint, candidate = candidate, placement = placement)
+              else access,
+            planned = planned.candidates
+          )
+        )
       case Condition.Custom(name, _) =>
         failed(byName(name).check(view = view, candidate = candidate, planned = planned.candidates))
       case Condition.AllOf(conditions, _) =>
@@ -210,14 +223,14 @@ final class PlacementConditions(
 
   private def costOf(condition: Condition): Condition.Cost =
     condition match {
-      case _: Condition.InBounds                    => Condition.Cost.Constant
-      case _: Condition.Free | _: Condition.Flat    => Condition.Cost.Tiles
-      case _: Condition.Height | _: Condition.Layer => Condition.Cost.Tiles
-      case _: Condition.Near                        => Condition.Cost.Search
-      case Condition.Custom(name, _)                => byName(name).cost
-      case Condition.AllOf(conditions, _)           => maxCost(conditions)
-      case Condition.AnyOf(conditions, _)           => maxCost(conditions)
-      case Condition.Not(inner, _)                  => costOf(inner)
+      case _: Condition.InBounds                     => Condition.Cost.Constant
+      case _: Condition.Free | _: Condition.Flat     => Condition.Cost.Tiles
+      case _: Condition.Height | _: Condition.Layer  => Condition.Cost.Tiles
+      case _: Condition.Near | _: Condition.Attached => Condition.Cost.Search
+      case Condition.Custom(name, _)                 => byName(name).cost
+      case Condition.AllOf(conditions, _)            => maxCost(conditions)
+      case Condition.AnyOf(conditions, _)            => maxCost(conditions)
+      case Condition.Not(inner, _)                   => costOf(inner)
     }
 
   private def maxCost(conditions: Vector[Condition]): Condition.Cost =
@@ -277,7 +290,7 @@ final class PlacementConditions(
       case Condition.Comparison.GreaterOrEqual => actual >= expected
     }
 
-  private def validate(condition: Condition): Unit =
+  private def validate(condition: Condition, placement: Placement): Unit =
     condition match {
       case Condition.InBounds(selection, _)        => validate(selection)
       case Condition.Free(selection, _)            => validate(selection)
@@ -298,13 +311,15 @@ final class PlacementConditions(
           s"Near distance must be in [0, ${MapSize.MaxDimension}] but [$distance] provided"
         )
         validate(selection)
+      case Condition.Attached(label) =>
+        require(placement.attachment.isDefined, s"Condition [$label] needs a placement with an attachment")
       case Condition.Custom(name, _) =>
         require(byName.contains(name), s"Placement condition [$name] is not registered")
-      case Condition.AllOf(conditions, _) => conditions.foreach(validate)
+      case Condition.AllOf(conditions, _) => conditions.foreach(validate(_, placement))
       case Condition.AnyOf(conditions, _) =>
         require(conditions.nonEmpty, "Any conditions need at least one condition")
-        conditions.foreach(validate)
-      case Condition.Not(inner, _) => validate(inner)
+        conditions.foreach(validate(_, placement))
+      case Condition.Not(inner, _) => validate(inner, placement)
     }
 
   private def validate(selection: Condition.Tiles): Unit =

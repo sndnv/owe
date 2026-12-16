@@ -11,6 +11,10 @@ import io.github.sndnv.owe.api.module.EngineApi
 import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.api.module.ModuleId
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.movement.CostProfile
+import io.github.sndnv.owe.api.movement.MovementLayer
+import io.github.sndnv.owe.api.movement.PathingSettings
+import io.github.sndnv.owe.api.movement.Transition
 import io.github.sndnv.owe.api.placement.PlacementCondition
 import io.github.sndnv.owe.api.placement.PlacementHandler
 import io.github.sndnv.owe.api.placement.UndoSettings
@@ -30,6 +34,10 @@ final class TownModule(parameters: TownParameters) extends GameModule {
   override val entityTypes: Seq[EntityType] = types.all
   override val tileLayers: Seq[TileLayer] = Seq.empty
   override val areaEffects: Seq[AreaEffect] = Seq(types.Appeal)
+  override val movementLayers: Seq[MovementLayer] = Seq.empty
+  override val costProfiles: Seq[CostProfile] = Seq.empty
+  override val transitions: Seq[Transition] = Seq.empty
+  override val pathingSettings: PathingSettings = PathingSettings.Disabled
   override val placementConditions: Seq[PlacementCondition] = Seq.empty
   override val placementHandler: PlacementHandler = PlacementHandler.Free
   override val undoSettings: UndoSettings = parameters.undo

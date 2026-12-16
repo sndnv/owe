@@ -16,6 +16,7 @@ import io.github.sndnv.owe.api.placement.Candidate
 import io.github.sndnv.owe.api.placement.Condition
 import io.github.sndnv.owe.api.placement.Condition.AllOf
 import io.github.sndnv.owe.api.placement.Condition.AnyOf
+import io.github.sndnv.owe.api.placement.Condition.Attached
 import io.github.sndnv.owe.api.placement.Condition.Comparison
 import io.github.sndnv.owe.api.placement.Condition.Cost
 import io.github.sndnv.owe.api.placement.Condition.Custom
@@ -33,6 +34,7 @@ import io.github.sndnv.owe.api.placement.PlacementCondition
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.context.BoundReadContext
 import io.github.sndnv.owe.simulation.log.LogSink
+import io.github.sndnv.owe.simulation.movement.MovementRegistry
 import io.github.sndnv.owe.simulation.store.EntityStore
 import io.github.sndnv.owe.simulation.store.EntityTypeRegistry
 import org.scalactic.source.Position
@@ -387,6 +389,8 @@ class PlacementConditionsSpec extends AnyFlatSpec with Matchers {
     rejects(Flat(tolerance = -1))
     rejects(Height(min = 2, max = 1))
     rejects(Custom("test.unknown", "unknown"))
+    rejects(Attached())
+    rejects(Not(AnyOf(Vector(Free(), Attached(label = "on-road")))))
     rejects(AnyOf(Vector.empty))
     rejects(Free(Tiles.Offsets(Vector.empty)))
     rejects(InBounds(Tiles.Offsets(Vector.empty)))
@@ -482,7 +486,15 @@ object PlacementConditionsSpec {
       store = store,
       registry = registry,
       effects = EffectRegistry(Seq.empty, registry),
-      space = SpaceId(0)
+      movement = MovementRegistry(
+        movementLayers = Seq.empty,
+        costProfiles = Seq.empty,
+        moduleTransitions = Seq.empty,
+        tileLayers = TestLayers.registry,
+        registry = registry
+      ),
+      space = SpaceId(0),
+      seed = 0L
     )
     val evaluator: PlacementConditions =
       PlacementConditions(registry = registry, layers = TestLayers.registry, placementConditions = placementConditions)

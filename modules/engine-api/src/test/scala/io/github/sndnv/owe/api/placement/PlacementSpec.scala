@@ -2,7 +2,9 @@ package io.github.sndnv.owe.api.placement
 
 import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
+import io.github.sndnv.owe.api.map.Distance
 import io.github.sndnv.owe.api.map.Footprint
+import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.Orientation
 import io.github.sndnv.owe.api.map.Orientation.Rotated0
 import io.github.sndnv.owe.api.map.Orientation.Rotated90
@@ -159,6 +161,80 @@ class PlacementSpec extends AnyFlatSpec with Matchers {
     an[IllegalArgumentException] should be thrownBy Placement.Slot(TileOffset(0, 0), Vector.empty)
   }
 
+  it should "orient the passages of its variants" in {
+    val passages = Vector(Placement.Passage("test.stairs", TileOffset(2, 0)), Placement.Passage("test.dock", TileOffset(0, 1)))
+    val placement = Placement(Vector(shape.copy(passages = passages)), orientations = Orientation.values.toVector)
+
+    Orientation.values.foreach { orientation =>
+      placement.oriented(variant = 0, orientation).passages shouldBe passages.map(passage =>
+        passage.copy(offset = orientation.transform(offset = passage.offset, width = 3, height = 2))
+      )
+    }
+    placement.oriented(variant = 0, Rotated90).passages.map(_.offset) shouldBe Vector(TileOffset(1, 2), TileOffset(0, 0))
+  }
+
+  it should "reject passages that are off the footprint or repeated" in {
+    noException should be thrownBy shape.copy(passages =
+      Vector(Placement.Passage("test.stairs", TileOffset(2, 0)), Placement.Passage("test.dock", TileOffset(2, 0)))
+    )
+    an[IllegalArgumentException] should be thrownBy shape.copy(passages =
+      Vector(Placement.Passage("test.stairs", TileOffset(1, 1)))
+    )
+    an[IllegalArgumentException] should be thrownBy shape.copy(passages =
+      Vector(Placement.Passage("test.stairs", TileOffset(-1, 0)))
+    )
+    an[IllegalArgumentException] should be thrownBy shape.copy(passages =
+      Vector(Placement.Passage("test.stairs", TileOffset(0, 0)), Placement.Passage("test.stairs", TileOffset(0, 0)))
+    )
+  }
+
+  it should "reject overrides that change the passages of their variants" in {
+    val stairs = shape.copy(passages = Vector(Placement.Passage("test.stairs", TileOffset(2, 0))))
+    val moved = replacement.copy(passages = Vector(Placement.Passage("test.stairs", TileOffset(0, 2))))
+
+    noException should be thrownBy Placement(
+      variants = Vector(stairs),
+      orientations = Vector(Rotated0, Rotated90),
+      overrides = Vector(Placement.Override(orientation = Rotated90, variant = 0, oriented = moved))
+    )
+    an[IllegalArgumentException] should be thrownBy Placement(
+      variants = Vector(stairs),
+      orientations = Vector(Rotated0, Rotated90),
+      overrides = Vector(Placement.Override(orientation = Rotated90, variant = 0, oriented = replacement))
+    )
+    an[IllegalArgumentException] should be thrownBy Placement(
+      variants = Vector(stairs),
+      orientations = Vector(Rotated0, Rotated90),
+      overrides = Vector(
+        Placement.Override(
+          orientation = Rotated90,
+          variant = 0,
+          oriented = moved.copy(passages = moved.passages.map(_.copy(transition = "test.dock")))
+        )
+      )
+    )
+  }
+
+  it should "have no surfaces by default and reject surfaces that repeat a layer" in {
+    Placement(Vector(square)).surfaces shouldBe Vector.empty
+    noException should be thrownBy Placement(
+      Vector(square),
+      surfaces = Vector(Placement.Surface("test.road", "road"), Placement.Surface("test.land", "road"))
+    )
+    an[IllegalArgumentException] should be thrownBy Placement(
+      Vector(square),
+      surfaces = Vector(Placement.Surface("test.road", "road"), Placement.Surface("test.road", "gate"))
+    )
+  }
+
+  it should "have no attachment by default" in {
+    Placement(Vector(square)).attachment shouldBe None
+    Placement(
+      Vector(square),
+      attachment = Some(Placement.Attachment(layer = "test.road", distance = 2, metric = Distance.Chebyshev))
+    ).attachment.map(_.distance) shouldBe Some(2)
+  }
+
   it should "assemble slotted structures and cascade demolitions by default" in {
     Placement(Vector(square)).assembly shouldBe Placement.Assembly.Slotted
     Placement(Vector(square)).demolition shouldBe Placement.Demolition.Cascade
@@ -177,5 +253,69 @@ class PlacementSpec extends AnyFlatSpec with Matchers {
     Placement.Demolition(ConfigFactory.parseString("demolition = forbid")) shouldBe Placement.Demolition.Forbid
     an[IllegalArgumentException] should be thrownBy Placement.Demolition(ConfigFactory.parseString("demolition = keep"))
     a[ConfigException.Missing] should be thrownBy Placement.Demolition(ConfigFactory.empty())
+  }
+
+  "A surface" should "be read from config" in {
+    Placement.Surface(ConfigFactory.parseString("layer = test.road, class = paved")) shouldBe
+      Placement.Surface(layer = "test.road", movementClass = "paved")
+    a[ConfigException.Missing] should be thrownBy Placement.Surface(ConfigFactory.parseString("layer = test.road"))
+    a[ConfigException.Missing] should be thrownBy Placement.Surface(ConfigFactory.parseString("class = paved"))
+  }
+
+  they should "be read as lists" in {
+    Placement.Surface.all(
+      config = ConfigFactory.parseString(
+        "surfaces = [{ layer = test.road, class = paved }, { layer = test.land, class = blocked }]"
+      ),
+      path = "surfaces"
+    ) shouldBe Vector(Placement.Surface("test.road", "paved"), Placement.Surface("test.land", "blocked"))
+  }
+
+  "An attachment" should "be read from config with every metric" in {
+    Seq(
+      "chebyshev" -> Distance.Chebyshev,
+      "manhattan" -> Distance.Manhattan,
+      "squared-euclidean" -> Distance.SquaredEuclidean
+    ).foreach { (name, metric) =>
+      Placement.Attachment(ConfigFactory.parseString(s"layer = test.road, distance = 2, metric = $name")) shouldBe
+        Placement.Attachment(layer = "test.road", distance = 2, metric = metric)
+    }
+  }
+
+  it should "reject unknown metrics, invalid distances and incomplete config" in {
+    an[IllegalArgumentException] should be thrownBy Placement.Attachment(
+      ConfigFactory.parseString("layer = test.road, distance = 2, metric = euclidean")
+    )
+    an[IllegalArgumentException] should be thrownBy Placement.Attachment(
+      ConfigFactory.parseString("layer = test.road, distance = 1.5, metric = manhattan")
+    )
+    an[IllegalArgumentException] should be thrownBy Placement.Attachment(
+      layer = "test.road",
+      distance = -1,
+      metric = Distance.Manhattan
+    )
+    noException should be thrownBy Placement.Attachment(layer = "test.road", distance = 0, metric = Distance.Manhattan)
+    val largest = MapSize.MaxDimension * MapSize.MaxDimension
+    Seq(
+      Distance.Chebyshev -> MapSize.MaxDimension,
+      Distance.Manhattan -> MapSize.MaxDimension,
+      Distance.SquaredEuclidean -> largest
+    ).foreach { (metric, limit) =>
+      noException should be thrownBy Placement.Attachment(layer = "test.road", distance = limit, metric = metric)
+      an[IllegalArgumentException] should be thrownBy Placement.Attachment(
+        layer = "test.road",
+        distance = limit + 1,
+        metric = metric
+      )
+    }
+    a[ConfigException.Missing] should be thrownBy Placement.Attachment(
+      ConfigFactory.parseString("distance = 2, metric = manhattan")
+    )
+    a[ConfigException.Missing] should be thrownBy Placement.Attachment(
+      ConfigFactory.parseString("layer = test.road, metric = manhattan")
+    )
+    a[ConfigException.Missing] should be thrownBy Placement.Attachment(
+      ConfigFactory.parseString("layer = test.road, distance = 2")
+    )
   }
 }

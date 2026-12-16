@@ -32,6 +32,8 @@ object Condition {
   final case class Near(types: Vector[String], distance: Int, tiles: Tiles = Tiles.Footprint, label: String = "near")
       extends Condition
 
+  final case class Attached(label: String = "attached") extends Condition
+
   final case class Custom(name: String, label: String) extends Condition
 
   final case class AllOf(conditions: Vector[Condition], label: String = "all") extends Condition
@@ -91,11 +93,12 @@ object Condition {
           tiles = tilesOf(config),
           label = labelled("near")
         )
-      case "custom" => Custom(config.getString("name"), labelled(config.getString("name")))
-      case "all"    => AllOf(conditionsOf(config), labelled("all"))
-      case "any"    => AnyOf(conditionsOf(config), labelled("any"))
-      case "not"    => Not(Condition(config.getConfig("condition")), labelled("not"))
-      case other    => throw IllegalArgumentException(s"Unknown condition type [$other]")
+      case "attached" => Attached(labelled("attached"))
+      case "custom"   => Custom(config.getString("name"), labelled(config.getString("name")))
+      case "all"      => AllOf(conditionsOf(config), labelled("all"))
+      case "any"      => AnyOf(conditionsOf(config), labelled("any"))
+      case "not"      => Not(Condition(config.getConfig("condition")), labelled("not"))
+      case other      => throw IllegalArgumentException(s"Unknown condition type [$other]")
     }
   }
 
