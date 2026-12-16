@@ -42,10 +42,10 @@ private[simulation] class BoundSetupContext(
   override def set(column: Column.OfBoolean, entity: EntityId, value: Boolean): Unit =
     store.set(column = column, id = writable(column, entity), value = value)
 
-  override def setHeight(tile: TileCoordinate, value: Int): Unit = boundTiles.mapStore.setHeight(tile, value)
+  override def setHeight(tile: TileCoordinate, value: Int): Unit = boundTiles.setHeight(tile, value)
 
   override def set(layer: TileLayer.OfInt, tile: TileCoordinate, value: Int): Unit =
-    boundTiles.mapStore.set(layer = layer, tile = tile, value = value)
+    boundTiles.set(layer = layer, tile = tile, value = value)
   override def set(layer: TileLayer.OfFixed, tile: TileCoordinate, value: Fixed): Unit =
     boundTiles.mapStore.set(layer = layer, tile = tile, value = value)
   override def set(layer: TileLayer.OfLong, tile: TileCoordinate, value: Long): Unit =
@@ -62,9 +62,7 @@ private[simulation] class BoundSetupContext(
     if (spawnContext.isBound) throw IllegalStateException("Entities cannot be spawned inside a spawn initializer")
     require(entityType.placement.isEmpty, s"Entity type [${entityType.name}] is placeable, so it must be placed, not spawned")
     val id = store.spawn(entityType, contextSpace)
-    spawnContext.bind(id)
-    try initializer(spawnContext)
-    finally spawnContext.unbind()
+    spawnContext.initialize(id)(initializer)
     scheduler.request(id, wake)
     id
   }

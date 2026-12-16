@@ -9,6 +9,10 @@ import io.github.sndnv.owe.api.map.TileLayer
 import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.api.module.ModuleId
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.movement.CostProfile
+import io.github.sndnv.owe.api.movement.MovementLayer
+import io.github.sndnv.owe.api.movement.PathingSettings
+import io.github.sndnv.owe.api.movement.Transition
 import io.github.sndnv.owe.api.placement.PlacementCondition
 import io.github.sndnv.owe.api.placement.PlacementHandler
 import io.github.sndnv.owe.api.placement.UndoSettings
@@ -40,6 +44,10 @@ final class Perturbed(base: TestbedModule, at: Tick, behavior: Option[Int] = Non
   override val entityTypes: Seq[EntityType] = base.entityTypes
   override val tileLayers: Seq[TileLayer] = base.tileLayers
   override val areaEffects: Seq[AreaEffect] = base.areaEffects
+  override val movementLayers: Seq[MovementLayer] = base.movementLayers
+  override val costProfiles: Seq[CostProfile] = base.costProfiles
+  override val transitions: Seq[Transition] = base.transitions
+  override val pathingSettings: PathingSettings = base.pathingSettings
   override val placementConditions: Seq[PlacementCondition] = base.placementConditions
   override val placementHandler: PlacementHandler = base.placementHandler
   override val undoSettings: UndoSettings = base.undoSettings

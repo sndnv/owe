@@ -119,6 +119,12 @@ class ReplaySpec extends AnyFlatSpec with Matchers {
         to = TileCoordinate(x = 7, y = 1),
         routing = Routing.LShape
       ),
+      CoreAction.PlaceLine(
+        entityType = "sheds.shed",
+        from = TileCoordinate(x = 3, y = 4),
+        to = TileCoordinate(x = 7, y = 1),
+        routing = Routing.Pathfind
+      ),
       CoreAction.PlaceArea(
         entityType = "sheds.shed",
         area = TileRectangle(origin = TileCoordinate(x = 2, y = 3), width = 4, height = 5)
@@ -147,7 +153,7 @@ class ReplaySpec extends AnyFlatSpec with Matchers {
       Tick(1L),
       record(CorePayload.Action.Demolish(DemolishAction(x = 1, y = 1, width = 0, height = 1)))
     )
-    Seq(-1, 2).foreach { routing =>
+    Seq(-1, 3).foreach { routing =>
       an[IllegalArgumentException] should be thrownBy ReplayRecords.toAction(
         Tick(1L),
         record(

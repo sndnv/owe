@@ -1,10 +1,15 @@
 package io.github.sndnv.owe.api.placement
 
 import com.typesafe.config.Config
+import io.github.sndnv.owe.api.config.ConfigNumbers
 import io.github.sndnv.owe.api.effect.AreaEffect
+import io.github.sndnv.owe.api.map.Distance
 import io.github.sndnv.owe.api.map.Footprint
+import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.Orientation
 import io.github.sndnv.owe.api.map.TileOffset
+
+import scala.jdk.CollectionConverters.*
 
 final case class Placement(
   variants: Vector[Placement.Variant],
@@ -14,9 +19,15 @@ final case class Placement(
   partial: Placement.Partial = Placement.Partial.Skip,
   effects: Vector[AreaEffect.Contribution] = Vector.empty,
   assembly: Placement.Assembly = Placement.Assembly.Slotted,
-  demolition: Placement.Demolition = Placement.Demolition.Cascade
+  demolition: Placement.Demolition = Placement.Demolition.Cascade,
+  surfaces: Vector[Placement.Surface] = Vector.empty,
+  attachment: Option[Placement.Attachment] = None
 ) {
   require(variants.nonEmpty, "A placement must have at least one variant")
+  require(
+    surfaces.map(_.layer).distinct.size == surfaces.size,
+    s"Placement surfaces must not repeat a layer but [${surfaces.mkString(", ")}] provided"
+  )
   require(
     orientations.nonEmpty && orientations == orientations.distinct,
     s"Placement orientations must not be empty or repeated but [${orientations.mkString(", ")}] provided"
@@ -32,6 +43,12 @@ final case class Placement(
   require(
     overrides.forall(item => item.oriented.slots.map(_.types) == variants(item.variant).slots.map(_.types)),
     s"Placement overrides must keep the slots of their variants but [${overrides.mkString(", ")}] provided"
+  )
+  require(
+    overrides.forall(item =>
+      item.oriented.passages.map(_.transition).sorted == variants(item.variant).passages.map(_.transition).sorted
+    ),
+    s"Placement overrides must keep the passages of their variants but [${overrides.mkString(", ")}] provided"
   )
   require(
     overrides.forall { item =>
@@ -53,14 +70,63 @@ final case class Placement(
         Placement.Variant(
           footprint = canonical.footprint.oriented(orientation),
           access = canonical.access.map(transform),
-          slots = canonical.slots.map(slot => slot.copy(offset = transform(slot.offset)))
+          slots = canonical.slots.map(slot => slot.copy(offset = transform(slot.offset))),
+          passages = canonical.passages.map(passage => passage.copy(offset = transform(passage.offset)))
         )
     }
   }
 }
 
 object Placement {
-  final case class Variant(footprint: Footprint, access: Vector[TileOffset] = Vector.empty, slots: Vector[Slot] = Vector.empty)
+  final case class Variant(
+    footprint: Footprint,
+    access: Vector[TileOffset] = Vector.empty,
+    slots: Vector[Slot] = Vector.empty,
+    passages: Vector[Passage] = Vector.empty
+  ) {
+    require(
+      passages.forall(passage => footprint.contains(passage.offset)) && passages.distinct.size == passages.size,
+      s"Passages must be distinct and on the footprint but [${passages.mkString(", ")}] provided"
+    )
+  }
+
+  final case class Passage(transition: String, offset: TileOffset)
+
+  final case class Surface(layer: String, movementClass: String)
+
+  object Surface {
+    def apply(config: Config): Surface =
+      Surface(layer = config.getString("layer"), movementClass = config.getString("class"))
+
+    def all(config: Config, path: String): Vector[Surface] =
+      config.getConfigList(path).asScala.toVector.map(Surface(_))
+  }
+
+  final case class Attachment(layer: String, distance: Int, metric: Distance) {
+    private val limit = metric match {
+      case Distance.SquaredEuclidean => MapSize.MaxDimension * MapSize.MaxDimension
+      case _                         => MapSize.MaxDimension
+    }
+
+    require(distance >= 0 && distance <= limit, s"Attachment distance must be in [0, $limit] but [$distance] provided")
+  }
+
+  object Attachment {
+    def apply(config: Config): Attachment =
+      Attachment(
+        layer = config.getString("layer"),
+        distance = ConfigNumbers.int(config, "distance"),
+        metric = config.getString("metric") match {
+          case "chebyshev"         => Distance.Chebyshev
+          case "manhattan"         => Distance.Manhattan
+          case "squared-euclidean" => Distance.SquaredEuclidean
+          case other               =>
+            throw IllegalArgumentException(
+              s"Attachment metric must be [chebyshev], [manhattan] or [squared-euclidean] but [$other] provided"
+            )
+        }
+      )
+  }
 
   final case class Slot(offset: TileOffset, types: Vector[String]) {
     require(types.nonEmpty, s"Slot at [${offset.dx}, ${offset.dy}] must allow at least one entity type")

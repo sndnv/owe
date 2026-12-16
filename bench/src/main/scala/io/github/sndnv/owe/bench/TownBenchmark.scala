@@ -24,6 +24,8 @@ import org.openjdk.jmh.annotations.Setup
 import org.openjdk.jmh.annotations.State
 import org.openjdk.jmh.annotations.TearDown
 import org.openjdk.jmh.annotations.Warmup
+import org.openjdk.jmh.infra.IterationParams
+import org.openjdk.jmh.runner.IterationType
 
 import java.util.concurrent.TimeUnit
 import scala.collection.immutable.SortedMap
@@ -93,8 +95,11 @@ class TownBenchmark {
     println(
       s"  probes: area [${describe(probeArea())}], line [${describe(probeLine())}], demolition [${describe(probeDemolition())}]"
     )
-    stages.reset()
   }
+
+  @TearDown(Level.Iteration)
+  def resetAfterWarmUp(iteration: IterationParams): Unit =
+    if (iteration.getType == IterationType.WARMUP) stages.reset()
 
   @Benchmark
   def step(): Unit = {

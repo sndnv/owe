@@ -16,6 +16,12 @@ import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.map.TileLayer
 import io.github.sndnv.owe.api.map.TileRectangle
+import io.github.sndnv.owe.api.movement.Hub
+import io.github.sndnv.owe.api.movement.Location
+import io.github.sndnv.owe.api.movement.MovementStatus
+import io.github.sndnv.owe.api.movement.NetworkId
+import io.github.sndnv.owe.api.movement.Position
+import io.github.sndnv.owe.api.movement.Segment
 import io.github.sndnv.owe.api.placement.Placed
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.random.RandomStream
@@ -58,6 +64,22 @@ trait SystemView {
 
   def foreach(entityType: EntityType, area: TileRectangle)(visit: EntityId => Unit): Unit
 
+  def foreach(entityType: EntityType, area: TileRectangle, network: NetworkId)(visit: EntityId => Unit): Unit
+
+  def attachmentsOf(entity: EntityId): Vector[TileCoordinate]
+
+  def networkOf(entity: EntityId): NetworkId
+
+  def locationOf(entity: EntityId): Location
+
+  def statusOf(entity: EntityId): MovementStatus
+
+  def targetOf(entity: EntityId): EntityId
+
+  def positionOf(entity: EntityId): Position
+
+  def segmentOf(entity: EntityId): Option[Segment]
+
   def factionCount(chunk: Int, faction: FactionId): Int
 
   def effect(effect: AreaEffect, tile: TileCoordinate): Int
@@ -96,5 +118,9 @@ object SystemView {
     def wake(entity: EntityId): Unit
 
     def emit(event: Event): Unit
+
+    def declareHub(hub: Hub): Unit
+
+    def removeHub(hub: Hub): Unit
   }
 }

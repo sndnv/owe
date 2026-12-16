@@ -7,6 +7,7 @@ import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.map.TileLayer
 import io.github.sndnv.owe.api.map.TileLayers
+import io.github.sndnv.owe.api.map.TileRectangle
 import io.github.sndnv.owe.api.module.migration.ColumnState
 import io.github.sndnv.owe.simulation.SimulationState
 import org.scalactic.source.Position
@@ -169,6 +170,32 @@ class MapStoreSpec extends AnyFlatSpec with Matchers {
         an[IllegalArgumentException] should be thrownBy store.get(Others.open, tile)
         an[IllegalArgumentException] should be thrownBy store.set(layer = Others.open, tile = tile, value = true)
       }
+  }
+
+  it should "give the box of tiles around a tile, clipped to the map" in {
+    def box(x: Int, y: Int, width: Int, height: Int): TileRectangle =
+      TileRectangle(origin = TileCoordinate(x = x, y = y), width = width, height = height)
+
+    MapStore.around(size = mapSize, tile = TileCoordinate(x = 10, y = 5), margin = 0) shouldBe box(
+      x = 10,
+      y = 5,
+      width = 1,
+      height = 1
+    )
+    MapStore.around(size = mapSize, tile = TileCoordinate(x = 10, y = 5), margin = 2) shouldBe box(
+      x = 8,
+      y = 3,
+      width = 5,
+      height = 5
+    )
+    MapStore.around(size = mapSize, tile = TileCoordinate(x = 1, y = 0), margin = 2) shouldBe box(
+      x = 0,
+      y = 0,
+      width = 4,
+      height = 3
+    )
+    MapStore.around(size = mapSize, tile = corner, margin = 3) shouldBe box(x = 36, y = 16, width = 4, height = 4)
+    MapStore.around(size = mapSize, tile = corner, margin = Int.MaxValue) shouldBe box(x = 0, y = 0, width = 40, height = 20)
   }
 
   it should "capture its values in row-major order" in {

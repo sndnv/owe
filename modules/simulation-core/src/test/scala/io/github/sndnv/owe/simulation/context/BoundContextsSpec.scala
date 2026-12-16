@@ -23,7 +23,7 @@ class BoundContextsSpec extends AnyFlatSpec with Matchers {
   }
 
   "A BoundSpawnContext" should "reject use before it is first bound" in {
-    an[IllegalStateException] should be thrownBy BoundSpawnContext(store).self
+    an[IllegalStateException] should be thrownBy BoundSpawnContext(store = store, spaceTiles = None).self
   }
 
   "A BoundComputeContext" should "reject use before it is first bound" in {

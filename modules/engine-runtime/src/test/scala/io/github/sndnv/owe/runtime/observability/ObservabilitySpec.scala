@@ -59,8 +59,8 @@ class ObservabilitySpec extends AnyFlatSpec with Matchers {
     loop.runOnce()
 
     collected.map(metrics => (metrics.tick, metrics.inputs, metrics.inputsNanos, metrics.stepNanos)).toList shouldBe List(
-      (Tick(0L), 1, 1L, 45L),
-      (Tick(1L), 0, 0L, 45L)
+      (Tick(0L), 1, 1L, 53L),
+      (Tick(1L), 0, 0L, 53L)
     )
     collected.foreach { metrics =>
       metrics.stages.map(stage => (stage.space, stage.stage, stage.nanos)) shouldBe

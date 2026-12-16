@@ -94,7 +94,8 @@ final class SaveFormat(schemaVersion: Int, migrations: Seq[EngineMigration], val
 }
 
 object SaveFormat {
-  val SchemaVersion: Int = 2
+  val SchemaVersion: Int = 3
 
-  val Current: SaveFormat = SaveFormat(SchemaVersion, migrations = Seq(EngineMigration.AddSpaceMaps))
+  val Current: SaveFormat =
+    SaveFormat(SchemaVersion, migrations = Seq(EngineMigration.AddSpaceMaps, EngineMigration.AddMovement))
 }

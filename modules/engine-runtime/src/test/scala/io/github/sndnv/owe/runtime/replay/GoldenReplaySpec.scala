@@ -13,6 +13,8 @@ import io.github.sndnv.owe.game.testbed.TestbedModule
 import io.github.sndnv.owe.game.testbed.TestbedParameters
 import io.github.sndnv.owe.game.testbed.town.TownModule
 import io.github.sndnv.owe.game.testbed.town.TownParameters
+import io.github.sndnv.owe.game.testbed.transit.TransitModule
+import io.github.sndnv.owe.game.testbed.transit.TransitParameters
 import io.github.sndnv.owe.runtime.verification.Divergence
 import io.github.sndnv.owe.runtime.verification.Perturbed
 import io.github.sndnv.owe.simulation.log.LogSink
@@ -75,6 +77,21 @@ class GoldenReplaySpec extends AnyFlatSpec with Matchers {
     )
 
     divergence shouldBe Some(Divergence(Tick(161L), Vector("entity-type/testbed-town.home", "map/0")))
+  }
+
+  they should "fail when the transit's behavior changes" in {
+    val parameters =
+      TransitParameters(ConfigFactory.parseResources("testbed-transit.conf").getConfig("testbed-transit.parameters"))
+
+    val divergence = ReplayRunner.run(
+      replay = Goldens.load(Goldens.transit),
+      format = Goldens.transit.format,
+      module = () =>
+        TransitModule(parameters.copy(roaming = parameters.roaming.copy(shortDistance = parameters.roaming.shortDistance + 1))),
+      settings = Goldens.settings
+    )
+
+    divergence shouldBe Some(Divergence(Tick(62L), Vector("movement/0")))
   }
 
   they should "exercise the town's placements, footprint changes, undo and walkers" in {
@@ -184,6 +201,42 @@ class GoldenReplaySpec extends AnyFlatSpec with Matchers {
       EntityId.Empty,
       (1, 1)
     )
+  }
+
+  they should "exercise the transit's streets, ramps, docks, walls, hubs, flow fields, roaming, stamps and occupancy" in {
+    val (module, simulation, outcomes) = Goldens.transit.run()
+    val types = module.types
+
+    val (ledger, storages) = simulation.inspect(SpaceId(0)) { view =>
+      val ledgers = Vector.newBuilder[Vector[Int]]
+      view.foreach(types.Ledger)(entity => ledgers += (types.Ledger.counts :+ types.Ledger.covered).map(view.get(_, entity)))
+      val stock = Vector.newBuilder[(TileCoordinate, Int, Int)]
+      view.foreach(types.Storage) { storage =>
+        stock += ((
+          view.placementOf(storage).origin,
+          view.get(types.Storage.visits, storage),
+          view.get(types.Storage.deliveries, storage)
+        ))
+      }
+      (ledgers.result(), stock.result())
+    }
+
+    outcomes.map((tick, outcome) => (tick, outcome.toString)) shouldBe Vector(
+      (0, "Accepted"),
+      (1, "Accepted"),
+      (2, "Accepted"),
+      (3, "Rejected(PlacementBlocked(free))"),
+      (40, "Accepted"),
+      (70, "Accepted"),
+      (95, "Accepted"),
+      (150, "Accepted"),
+      (180, "Accepted"),
+      (220, "Accepted"),
+      (260, "Accepted"),
+      (300, "Accepted")
+    )
+    ledger shouldBe Vector(Vector(132, 127, 11, 21, 23, 6, 29, 22, 8))
+    storages shouldBe Vector((TileCoordinate(x = 4, y = 9), 86, 5), (TileCoordinate(x = 18, y = 27), 0, 3))
   }
 
   they should "match with every log level enabled" in {

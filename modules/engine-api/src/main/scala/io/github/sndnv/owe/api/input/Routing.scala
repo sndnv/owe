@@ -1,7 +1,7 @@
 package io.github.sndnv.owe.api.input
 
 enum Routing {
-  case Straight, LShape
+  case Straight, LShape, Pathfind
 }
 
 object Routing {

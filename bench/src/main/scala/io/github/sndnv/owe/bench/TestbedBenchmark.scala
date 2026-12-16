@@ -17,6 +17,8 @@ import org.openjdk.jmh.annotations.Setup
 import org.openjdk.jmh.annotations.State
 import org.openjdk.jmh.annotations.TearDown
 import org.openjdk.jmh.annotations.Warmup
+import org.openjdk.jmh.infra.IterationParams
+import org.openjdk.jmh.runner.IterationType
 
 import java.util.concurrent.TimeUnit
 import scala.compiletime.uninitialized
@@ -47,8 +49,11 @@ class TestbedBenchmark {
     )
     (0 until 500).foreach(_ => simulation.step())
     println(s"\n  after warm-up: ${counts()}")
-    stages.reset()
   }
+
+  @TearDown(Level.Iteration)
+  def resetAfterWarmUp(iteration: IterationParams): Unit =
+    if (iteration.getType == IterationType.WARMUP) stages.reset()
 
   @Benchmark
   def step(): Unit = {

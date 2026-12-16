@@ -6,10 +6,11 @@ import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.map.TileLayer
+import io.github.sndnv.owe.api.map.TileRectangle
 import io.github.sndnv.owe.api.module.migration.ColumnState
 import io.github.sndnv.owe.simulation.SimulationState
 
-final class MapStore private (val size: MapSize, registry: LayerRegistry) {
+final class MapStore private (val size: MapSize, val registry: LayerRegistry) {
   private val tiles: Int = size.chunkCount * MapStore.ChunkTiles
   private val heights: Array[Int] = new Array[Int](tiles)
   private val ints: Array[Array[Int]] = Array.fill(registry.ints.size)(new Array[Int](tiles))
@@ -170,6 +171,16 @@ object MapStore {
 
   def indexOf(size: MapSize, tile: TileCoordinate): Int =
     size.chunkIndex(tile) * ChunkTiles + tile.indexInChunk
+
+  def around(size: MapSize, tile: TileCoordinate, margin: Int): TileRectangle = {
+    val left = Math.max(0, tile.x - margin)
+    val top = Math.max(0, tile.y - margin)
+    TileRectangle(
+      origin = TileCoordinate(x = left, y = top),
+      width = (Math.min(size.width.toLong, tile.x.toLong + margin + 1L) - left).toInt,
+      height = (Math.min(size.height.toLong, tile.y.toLong + margin + 1L) - top).toInt
+    )
+  }
 
   def apply(content: MapContent, registry: LayerRegistry): MapStore = {
     val store = new MapStore(content.size, registry)

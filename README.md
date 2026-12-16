@@ -14,10 +14,16 @@ Early development; nothing is playable yet.
 ## Build
 
 ```
-sbt validate
+sbt qa
 ```
 
-Runs every check: formatting, license check, compilation (warnings are errors), mutation testing of the simulation core, the engine API and the engine runtime, tests and coverage, and benchmark compilation.
+Runs the quick checks: formatting, license check, compilation (warnings are errors), tests and coverage, and benchmark compilation.
+
+```
+sbt mutation
+```
+
+Runs mutation testing of the simulation core, the engine API and the engine runtime. CI runs both.
 
 ## License
 

@@ -4,6 +4,7 @@ import io.github.sndnv.owe.api.core.SpaceId
 import io.github.sndnv.owe.api.core.Tick
 import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.event.Event
+import io.github.sndnv.owe.api.movement.Hub
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.log.LogSink
 import io.github.sndnv.owe.simulation.map.SpaceTiles
@@ -53,6 +54,12 @@ private[simulation] final class BoundCommitContext(
       )
     events += event
   }
+
+  override def declareHub(hub: Hub): Unit =
+    boundTiles.declareHub(hub)
+
+  override def removeHub(hub: Hub): Unit =
+    boundTiles.removeHub(hub)
 }
 
 private[simulation] object BoundCommitContext {

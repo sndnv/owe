@@ -18,6 +18,10 @@ import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.api.module.ModuleId
 import io.github.sndnv.owe.api.module.migration.EntityTypeState
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.movement.CostProfile
+import io.github.sndnv.owe.api.movement.MovementLayer
+import io.github.sndnv.owe.api.movement.PathingSettings
+import io.github.sndnv.owe.api.movement.Transition
 import io.github.sndnv.owe.api.placement.Placement
 import io.github.sndnv.owe.api.placement.PlacementCondition
 import io.github.sndnv.owe.api.placement.PlacementHandler
@@ -44,6 +48,10 @@ final class Sheds(shedWidth: Int = 1, schema: Int = 1) extends GameModule {
   override val entityTypes: Seq[EntityType] = Seq(Shed)
   override val tileLayers: Seq[TileLayer] = Seq.empty
   override val areaEffects: Seq[AreaEffect] = Seq.empty
+  override val movementLayers: Seq[MovementLayer] = Seq.empty
+  override val costProfiles: Seq[CostProfile] = Seq.empty
+  override val transitions: Seq[Transition] = Seq.empty
+  override val pathingSettings: PathingSettings = PathingSettings.Disabled
   override val placementConditions: Seq[PlacementCondition] = Seq.empty
   override val placementHandler: PlacementHandler = PlacementHandler.Free
   override val undoSettings: UndoSettings = UndoSettings(window = 10L, depth = 5)

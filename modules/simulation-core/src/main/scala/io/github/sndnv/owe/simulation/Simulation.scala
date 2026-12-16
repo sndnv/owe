@@ -44,6 +44,7 @@ final class Simulation private (
   schedulers: SortedMap[SpaceId, Scheduler],
   maps: SortedMap[SpaceId, MapStore],
   undo: SortedMap[SpaceId, Vector[SimulationState.UndoRecord]],
+  movement: SortedMap[SpaceId, SimulationState.SpaceMovement],
   settings: SimulationSettings,
   start: Tick
 ) {
@@ -65,7 +66,12 @@ final class Simulation private (
       placementConditions = module.placementConditions,
       placementHandler = module.placementHandler,
       undoSettings = module.undoSettings,
-      undo = undo.getOrElse(space, Vector.empty)
+      undo = undo.getOrElse(space, Vector.empty),
+      movementLayers = module.movementLayers,
+      costProfiles = module.costProfiles,
+      transitions = module.transitions,
+      movement = movement.get(space),
+      pathingSettings = module.pathingSettings
     )
   }
   private val handlers: SortedMap[String, ActionHandler] =
@@ -144,7 +150,8 @@ final class Simulation private (
           wakes = scheduler.wakes,
           notified = scheduler.notifications,
           map = maps.get(space).map(_.state),
-          undo = runners(space).records
+          undo = runners(space).records,
+          movement = runners(space).movementState
         )
       },
       entityTypes = registry.types.zipWithIndex.map { (entityType, typeIndex) =>
@@ -218,10 +225,11 @@ object Simulation {
       schedulers = schedulers,
       maps = stores,
       undo = SortedMap.empty,
+      movement = SortedMap.empty,
       settings = settings,
       start = Tick(0L)
     )
-    maps.foreach((space, content) => content.structures.foreach(simulation.runners(space).placeStructure(_, Tick(0L))))
+    maps.foreach((space, content) => simulation.runners(space).placeStructures(content.structures, Tick(0L)))
     simulation.runners.values.foreach(_.initialize(Tick(0L))(module.initialize))
     simulation
   }
@@ -257,6 +265,7 @@ object Simulation {
     val maps =
       SortedMap.from(state.spaces.flatMap(space => space.map.map(stored => space.space -> MapStore.restore(stored, layers))))
     val undo = SortedMap.from(state.spaces.map(space => space.space -> space.undo))
+    val movement = SortedMap.from(state.spaces.flatMap(space => space.movement.map(space.space -> _)))
     val simulation = new Simulation(
       module = module,
       seed = state.seed,
@@ -265,10 +274,11 @@ object Simulation {
       schedulers = schedulers,
       maps = maps,
       undo = undo,
+      movement = movement,
       settings = settings,
       start = state.tick
     )
-    simulation.runners.values.foreach(_.rebuild())
+    simulation.runners.values.foreach(_.rebuild(state.tick))
     simulation
   }
 
@@ -319,6 +329,10 @@ object Simulation {
       )
     }
     requireUnique(kind = "migration schema", values = module.migrations.map(_.fromSchema))
+    require(
+      module.entityTypes.forall(_.movement.isEmpty) || module.pathingSettings.budget > 0,
+      s"Module [${module.id.value}] has mobile entity types, so its pathing budget must be positive"
+    )
   }
 
   private def restoreScheduler(state: SimulationState.Space, tick: Tick, settings: SimulationSettings): Scheduler = {

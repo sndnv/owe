@@ -7,10 +7,13 @@ import io.github.sndnv.owe.api.input.Payload
 import io.github.sndnv.owe.api.input.PlayerId
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.module.migration.ColumnState
+import io.github.sndnv.owe.api.movement.MovementStatus
 import io.github.sndnv.owe.game.testbed.TestbedModule
 import io.github.sndnv.owe.runtime.save.Plots
+import io.github.sndnv.owe.runtime.save.Rovers
 import io.github.sndnv.owe.runtime.save.SaveFormat
 import io.github.sndnv.owe.runtime.save.SaveScenarios
+import io.github.sndnv.owe.runtime.save.Trails
 import io.github.sndnv.owe.simulation.Simulation
 import io.github.sndnv.owe.simulation.SimulationSettings
 import io.github.sndnv.owe.simulation.SimulationState
@@ -49,6 +52,75 @@ class ChecksumsSpec extends AnyFlatSpec with Matchers {
       "space/1",
       "undo/0"
     )
+  }
+
+  they should "cover movement state of spaces whose module declares movement layers" in {
+    val simulation = SaveScenarios.trails()
+    val checksums = Checksums.of(simulation)
+    val state = simulation.snapshot()
+    val moved = Simulation.restore(
+      module = Trails(),
+      state = state.copy(spaces = state.spaces.map { space =>
+        space.copy(movement = space.movement.map { stored =>
+          stored.copy(layers = stored.layers.map(layer => layer.copy(versions = layer.versions.map(_ + 1L))))
+        })
+      }),
+      settings = SaveScenarios.settings
+    )
+
+    checksums.subsystems.keySet.filter(key => key.startsWith("movement/") || key.startsWith("space/")).toVector shouldBe
+      Vector("movement/0", "space/0", "space/1")
+    Checksums.of(moved).subsystems.filter((key, value) => value != checksums.subsystems(key)).keySet.toVector shouldBe
+      Vector("movement/0")
+  }
+
+  they should "cover the walkers' locations, requests, paths, shared routes and roams as movement state" in {
+    val simulation = SaveScenarios.rovers()
+    val checksums = Checksums.of(simulation)
+    val state = simulation.snapshot()
+    val entries = state.spaces.head.movement.map(_.entries).getOrElse(Vector.empty)
+    val waiting = entries.filter(_.status == MovementStatus.Waiting)
+    val moving = entries.filter(entry => entry.status == MovementStatus.Moving && entry.progress > 0)
+    val shared = entries.filter(_.shared)
+    def changed(edit: SimulationState.MovementEntry => SimulationState.MovementEntry): Vector[String] = {
+      val edited = Simulation.restore(
+        module = Rovers(),
+        state = state.copy(spaces = state.spaces.map { space =>
+          space.copy(movement = space.movement.map(stored => stored.copy(entries = stored.entries.map(edit))))
+        }),
+        settings = SaveScenarios.settings
+      )
+      Checksums.of(edited).subsystems.filter((key, value) => value != checksums.subsystems(key)).keySet.toVector
+    }
+
+    waiting should not be empty
+    moving should not be empty
+    changed(entry => if (entry.entity == waiting.last.entity) entry.copy(priority = entry.priority - 1) else entry) shouldBe
+      Vector("movement/0")
+    changed(entry => if (entry.entity == moving.head.entity) entry.copy(progress = entry.progress - 1) else entry) shouldBe
+      Vector("movement/0")
+    changed(entry => if (entry.entity == shared.head.entity) entry.copy(shared = false) else entry) shouldBe
+      Vector("movement/0")
+    changed(entry => entry.copy(roam = entry.roam.map(roam => roam.copy(remaining = roam.remaining + 1)))) shouldBe
+      Vector("movement/0")
+    changed(entry => if (entry.walks > 0) entry.copy(walks = entry.walks + 1) else entry) shouldBe Vector("movement/0")
+  }
+
+  they should "cover the declared hubs as movement state" in {
+    val simulation = SaveScenarios.rovers()
+    val checksums = Checksums.of(simulation)
+    val state = simulation.snapshot()
+    val edited = Simulation.restore(
+      module = Rovers(),
+      state = state.copy(spaces = state.spaces.map { space =>
+        space.copy(movement = space.movement.map(stored => stored.copy(hubs = stored.hubs.take(1))))
+      }),
+      settings = SaveScenarios.settings
+    )
+
+    state.spaces.head.movement.map(_.hubs.size) shouldBe Some(2)
+    Checksums.of(edited).subsystems.filter((key, value) => value != checksums.subsystems(key)).keySet.toVector shouldBe
+      Vector("movement/0")
   }
 
   they should "attribute undo records to their own subsystem" in {

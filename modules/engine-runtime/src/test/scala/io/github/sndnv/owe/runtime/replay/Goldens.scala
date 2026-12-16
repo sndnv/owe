@@ -22,6 +22,10 @@ import io.github.sndnv.owe.game.testbed.TestbedModule
 import io.github.sndnv.owe.game.testbed.town.TownActions
 import io.github.sndnv.owe.game.testbed.town.TownFactory
 import io.github.sndnv.owe.game.testbed.town.TownModule
+import io.github.sndnv.owe.game.testbed.transit.TransitFactory
+import io.github.sndnv.owe.game.testbed.transit.TransitLayers
+import io.github.sndnv.owe.game.testbed.transit.TransitLayout
+import io.github.sndnv.owe.game.testbed.transit.TransitModule
 import io.github.sndnv.owe.protocol.replay.Replay
 import io.github.sndnv.owe.runtime.config.ModuleLoader
 import io.github.sndnv.owe.runtime.save.SaveFormat
@@ -93,6 +97,36 @@ object Goldens {
         running(module = this.module(), seed = seed, maps = SortedMap(townSpace -> townMap), ticks = ticks)(townScript)
     }
 
+    final case class Transit(name: String, seed: Long, ticks: Int) extends Golden {
+      override lazy val format: SaveFormat =
+        SaveFormat.Current.withConfigHash(ModuleLoader.load(TransitFactory, overrides = Seq.empty).configHash)
+
+      override def module(): TransitModule =
+        ModuleLoader.load(TransitFactory, overrides = Seq.empty).module match {
+          case transit: TransitModule => transit
+          case other => throw IllegalStateException(s"Expected the transit module but [${other.id.value}] was loaded")
+        }
+
+      override def record(): Replay = {
+        val module = this.module()
+        recording(
+          module = module,
+          format = format,
+          seed = seed,
+          spaces = Seq(transitSpace),
+          maps = SortedMap(transitSpace -> transitMap),
+          ticks = ticks
+        ) { (_, tick) =>
+          transitScript(module = module, tick = tick)
+        }
+      }
+
+      def run(): (TransitModule, Simulation, Vector[(Int, Outcome)]) =
+        running(module = this.module(), seed = seed, maps = SortedMap(transitSpace -> transitMap), ticks = ticks) {
+          (module, _, tick) => transitScript(module = module, tick = tick)
+        }
+    }
+
     final case class Borough(name: String, seed: Long, ticks: Int) extends Golden {
       override val format: SaveFormat = SaveFormat.Current
 
@@ -128,7 +162,9 @@ object Goldens {
 
   val borough: Golden.Borough = Golden.Borough(name = "borough", seed = 37L, ticks = 30)
 
-  val all: Seq[Golden] = testbed ++ Seq(town, borough)
+  val transit: Golden.Transit = Golden.Transit(name = "testbed-transit", seed = 41L, ticks = 360)
+
+  val all: Seq[Golden] = testbed ++ Seq(town, borough, transit)
 
   val settings: SimulationSettings = SimulationSettings(partitions = 1, wheelSize = 64, initialCapacity = 64)
 
@@ -175,6 +211,30 @@ object Goldens {
             faction = FactionId(2)
           )
         )
+      )
+  }
+
+  private val transitSpace: SpaceId = SpaceId(0)
+
+  private val transitMap: MapContent = {
+    val layout = TransitLayout.SingleDistrict
+    val tiles = MapContent.rowMajor(layout.size)
+    MapContent
+      .generate(layout.size)(layout.height)
+      .copy(
+        layers = Vector(
+          ColumnState.IntValues(TransitLayers.ground.name, tiles.map(layout.ground)),
+          ColumnState.IntValues(TransitLayers.depth.name, tiles.map(layout.depth))
+        ),
+        structures = layout.structures.map { structure =>
+          MapContent.Structure(
+            entityType = structure.entityType,
+            origin = structure.origin,
+            orientation = Orientation.Rotated0,
+            variant = 0,
+            faction = FactionId.Empty
+          )
+        }
       )
   }
 
@@ -417,6 +477,40 @@ object Goldens {
         )
       case 12 => Seq(core(0, CoreAction.Undo(32L)))
       case _  => Seq.empty
+    }
+  }
+
+  private def transitScript(module: TransitModule, tick: Int): Seq[InputAction] = {
+    val types = module.types
+    def at(x: Int, y: Int): TileCoordinate = TileCoordinate(x = x, y = y)
+    def tile(x: Int, y: Int): TileRectangle = TileRectangle(origin = at(x, y), width = 1, height = 1)
+    def core(action: CoreAction): Seq[InputAction] =
+      Seq(
+        InputAction(
+          tick = Tick(tick.toLong),
+          player = PlayerId(0),
+          sequence = tick.toLong,
+          space = transitSpace,
+          payload = Payload.Core(action)
+        )
+      )
+    tick match {
+      case 0 =>
+        core(CoreAction.PlaceLine(entityType = types.Road.name, from = at(27, 11), to = at(22, 11), routing = Routing.Pathfind))
+      case 1  => core(CoreAction.Demolish(tile(30, 8)))
+      case 2  => core(CoreAction.Place(entityType = types.Gatehouse.name, origin = at(30, 8), orientation = None))
+      case 3  => core(CoreAction.Place(entityType = types.Storage.name, origin = at(4, 9), orientation = None))
+      case 40 => core(CoreAction.Demolish(tile(14, 8)))
+      case 70 =>
+        core(CoreAction.PlaceLine(entityType = types.Road.name, from = at(13, 8), to = at(15, 8), routing = Routing.Pathfind))
+      case 95 =>
+        core(CoreAction.PlaceLine(entityType = types.Wall.name, from = at(41, 12), to = at(41, 31), routing = Routing.Straight))
+      case 150 => core(CoreAction.Demolish(tile(17, 26)))
+      case 180 => core(CoreAction.Place(entityType = types.Dock.name, origin = at(17, 26), orientation = None))
+      case 220 => core(CoreAction.Demolish(TileRectangle(origin = at(36, 1), width = 2, height = 2)))
+      case 260 => core(CoreAction.Demolish(tile(2, 9)))
+      case 300 => core(CoreAction.Place(entityType = types.Stairs.name, origin = at(2, 9), orientation = None))
+      case _   => Seq.empty
     }
   }
 

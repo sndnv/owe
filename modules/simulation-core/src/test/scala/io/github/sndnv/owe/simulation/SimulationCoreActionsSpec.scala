@@ -32,6 +32,10 @@ import io.github.sndnv.owe.api.module.GameModule
 import io.github.sndnv.owe.api.module.ModuleId
 import io.github.sndnv.owe.api.module.migration.EntityTypeState
 import io.github.sndnv.owe.api.module.migration.ModuleMigration
+import io.github.sndnv.owe.api.movement.CostProfile
+import io.github.sndnv.owe.api.movement.MovementLayer
+import io.github.sndnv.owe.api.movement.PathingSettings
+import io.github.sndnv.owe.api.movement.Transition
 import io.github.sndnv.owe.api.placement.Candidate
 import io.github.sndnv.owe.api.placement.Condition
 import io.github.sndnv.owe.api.placement.DemolitionPlan
@@ -147,7 +151,7 @@ class SimulationCoreActionsSpec extends AnyFlatSpec with Matchers {
       Outcome.Rejected(Rejection.Engine.PlacementBlocked("road-access")),
       Outcome.Rejected(Refused("expensive"))
     )
-    simulation.inspect(mapped)(view => module.entityTypes.map(view.count)) shouldBe Seq(2, 0, 0, 0, 0)
+    simulation.inspect(mapped)(view => module.entityTypes.map(view.count)) shouldBe Seq(2, 0, 0, 0, 0, 0, 0)
   }
 
   it should "demolish placed entities in an area" in {
@@ -327,6 +331,91 @@ class SimulationCoreActionsSpec extends AnyFlatSpec with Matchers {
     module.trace shouldBe empty
     submit(simulation, line(sequence = 3L, entityType = module.Wall, from = (2, 3), to = (8, 3))) shouldBe
       List(Outcome.Accepted)
+  }
+
+  it should "find shortest routes for pathfinding lines, around blocked tiles and through tiles of the same type" in {
+    val module = Hamlet()
+    val simulation = create(module)
+    submit(
+      simulation,
+      line(sequence = 1L, entityType = module.Road, from = (5, 4), to = (6, 4)),
+      line(sequence = 2L, entityType = module.Wall, from = (8, 0), to = (8, 5))
+    ) shouldBe List(Outcome.Accepted, Outcome.Accepted)
+    module.trace.clear()
+
+    submit(
+      simulation,
+      line(sequence = 3L, entityType = module.Road, from = (2, 4), to = (10, 4), routing = Routing.Pathfind)
+    ) shouldBe List(Outcome.Accepted)
+
+    val route = Seq((2, 4), (3, 4), (4, 4), (5, 4), (6, 4), (7, 4), (7, 5), (7, 6), (8, 6), (9, 6), (10, 6), (10, 5), (10, 4))
+    simulation.inspect(mapped)(view =>
+      route.map((x, y) => view.typeOf(view.occupant(TileCoordinate(x = x, y = y))).name).distinct
+    ) shouldBe Seq(module.Road.name)
+    simulation.inspect(mapped)(_.count(module.Road)) shouldBe 13
+    module.trace.head should endWith("skipped []")
+    module.trace.last.split(" ").drop(3).length shouldBe 11
+  }
+
+  it should "reject pathfinding lines without a route, or with only tiles that already hold the type" in {
+    val module = Hamlet()
+    val simulation = create(module)
+    submit(
+      simulation,
+      line(sequence = 1L, entityType = module.Road, from = (2, 4), to = (5, 4)),
+      line(sequence = 2L, entityType = module.Wall, from = (8, 0), to = (8, 19))
+    ) shouldBe List(Outcome.Accepted, Outcome.Accepted)
+    val caches = simulation.caches()
+
+    submit(
+      simulation,
+      line(sequence = 3L, entityType = module.Road, from = (2, 4), to = (12, 4), routing = Routing.Pathfind),
+      line(sequence = 4L, entityType = module.Road, from = (2, 2), to = (8, 2), routing = Routing.Pathfind),
+      line(sequence = 5L, entityType = module.Road, from = (2, 2), to = (25, 2), routing = Routing.Pathfind),
+      line(sequence = 6L, entityType = module.Road, from = (25, 2), to = (2, 2), routing = Routing.Pathfind),
+      line(sequence = 7L, entityType = module.Road, from = (2, 4), to = (5, 4), routing = Routing.Pathfind),
+      line(sequence = 8L, entityType = module.Road, from = (3, 4), to = (3, 4), routing = Routing.Pathfind)
+    ) shouldBe List.fill(4)(Outcome.Rejected(Rejection.Engine.NoRoute)) ++
+      List.fill(2)(Outcome.Rejected(Rejection.Engine.NothingToPlace))
+
+    simulation.caches() shouldBe caches
+  }
+
+  it should "route pathfinding lines over tiles where any allowed orientation fits" in {
+    val module = Hamlet()
+    val simulation = create(module)
+    submit(
+      simulation,
+      place(sequence = 1L, entityType = module.Road, x = 1, y = 12),
+      place(sequence = 2L, entityType = module.Wall, x = 3, y = 12)
+    ) shouldBe List(Outcome.Accepted, Outcome.Accepted)
+
+    submit(
+      simulation,
+      line(sequence = 3L, entityType = module.House, from = (2, 12), to = (2, 12), routing = Routing.Pathfind)
+    ) shouldBe List(Outcome.Accepted)
+
+    simulation.inspect(mapped)(view => view.placementOf(view.occupant(TileCoordinate(x = 2, y = 12))).orientation) shouldBe
+      Orientation.Rotated90
+  }
+
+  it should "check the module's conditions on pathfinding routes, skipping or rejecting the tiles that fail them" in {
+    val module = Hamlet()
+    val simulation = create(module)
+    submit(simulation, line(sequence = 1L, entityType = module.Road, from = (3, 8), to = (4, 8))) shouldBe List(Outcome.Accepted)
+
+    submit(
+      simulation,
+      line(sequence = 2L, entityType = module.Fence, from = (2, 9), to = (6, 9), routing = Routing.Pathfind),
+      line(sequence = 3L, entityType = module.Hedge, from = (2, 9), to = (6, 9), routing = Routing.Pathfind)
+    ) shouldBe List(
+      Outcome.Rejected(Rejection.Engine.PlacementBlocked("road-access")),
+      Outcome.Partial(Vector(TileCoordinate(x = 6, y = 9)))
+    )
+
+    simulation.inspect(mapped)(view => (2 to 6).map(x => view.occupant(TileCoordinate(x = x, y = 9)).isEmpty)) shouldBe
+      Seq(false, false, false, false, true)
+    simulation.inspect(mapped)(view => (view.count(module.Fence), view.count(module.Hedge))) shouldBe (0, 4)
   }
 
   it should "fill areas, skipping blocked tiles" in {
@@ -896,7 +985,7 @@ class SimulationCoreActionsSpec extends AnyFlatSpec with Matchers {
         demolish(sequence = 3L, x = tick % 15, y = tick % 13, width = 5, height = 5, tick = tick.toLong)
       ) ++
         Option.when(tick % 5 == 2) {
-          val routing = if (tick % 2 == 0) Routing.Straight else Routing.LShape
+          val routing = Routing.values(tick % 3)
           line(
             sequence = 4L,
             entityType = module.Road,
@@ -995,6 +1084,25 @@ object SimulationCoreActionsSpec {
       override def update(context: EntityContext.Update): WakeRequest = WakeRequest.Never
     }
 
+    abstract class Lining(typeName: String, partial: Placement.Partial)
+        extends EntityType(
+          name = typeName,
+          phase = Phase.Terrain,
+          placement = Some(
+            Placement(
+              variants = Vector(Placement.Variant(Footprint.rectangle(width = 1, height = 1))),
+              conditions = Condition.Near(types = Vector("hamlet.road"), distance = 1, label = "road-access"),
+              partial = partial
+            )
+          )
+        ) {
+      override def update(context: EntityContext.Update): WakeRequest = WakeRequest.Never
+    }
+
+    object Hedge extends Lining(typeName = "hamlet.hedge", partial = Placement.Partial.Skip)
+
+    object Fence extends Lining(typeName = "hamlet.fence", partial = Placement.Partial.Reject)
+
     object Plaza
         extends EntityType(
           name = "hamlet.plaza",
@@ -1050,7 +1158,7 @@ object SimulationCoreActionsSpec {
     override val apiVersion: Int = EngineApi.Version
     override val schemaVersion: Int = 1
     override val behaviorVersion: Int = 1
-    override val entityTypes: Seq[EntityType] = Seq(Road, House, Settler, Wall, Plaza)
+    override val entityTypes: Seq[EntityType] = Seq(Road, House, Settler, Wall, Plaza, Hedge, Fence)
     override val tileLayers: Seq[TileLayer] = Seq.empty
     override val areaEffects: Seq[AreaEffect] = Seq(
       AreaEffect(
@@ -1060,6 +1168,10 @@ object SimulationCoreActionsSpec {
         falloff = (parameters, distance) => parameters(0) + parameters(1) * distance
       )
     )
+    override val movementLayers: Seq[MovementLayer] = Seq.empty
+    override val costProfiles: Seq[CostProfile] = Seq.empty
+    override val transitions: Seq[Transition] = Seq.empty
+    override val pathingSettings: PathingSettings = PathingSettings.Disabled
     override val placementConditions: Seq[PlacementCondition] = Seq.empty
     override val placementHandler: PlacementHandler = Handler
     override val undoSettings: UndoSettings = undo

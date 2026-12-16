@@ -5,6 +5,7 @@ import com.typesafe.config.ConfigFactory
 import io.github.sndnv.owe.api.map.TileOffset
 import io.github.sndnv.owe.api.placement.Condition.AllOf
 import io.github.sndnv.owe.api.placement.Condition.AnyOf
+import io.github.sndnv.owe.api.placement.Condition.Attached
 import io.github.sndnv.owe.api.placement.Condition.Comparison
 import io.github.sndnv.owe.api.placement.Condition.Custom
 import io.github.sndnv.owe.api.placement.Condition.Flat
@@ -31,6 +32,7 @@ class ConditionSpec extends AnyFlatSpec with Matchers {
       Near(types = Vector("test.road", "test.path"), distance = 2)
     read("type = custom, name = test.blessed") shouldBe Custom(name = "test.blessed", label = "test.blessed")
     read("type = not, condition = { type = free }") shouldBe Not(Free())
+    read("type = attached") shouldBe Attached()
   }
 
   it should "be read from config with every setting" in {
@@ -63,6 +65,7 @@ class ConditionSpec extends AnyFlatSpec with Matchers {
       Near(types = Vector("test.road"), distance = 1, tiles = Tiles.Access, label = "road-access")
     read("type = custom, name = test.blessed, label = holy") shouldBe Custom(name = "test.blessed", label = "holy")
     read("type = not, condition = { type = free }, label = taken") shouldBe Not(Free(), label = "taken")
+    read("type = attached, label = on-road") shouldBe Attached(label = "on-road")
   }
 
   it should "read every comparison" in {

@@ -18,12 +18,17 @@ import io.github.sndnv.owe.api.input.InputAction
 import io.github.sndnv.owe.api.input.Outcome
 import io.github.sndnv.owe.api.input.PlayerId
 import io.github.sndnv.owe.api.input.Rejection
+import io.github.sndnv.owe.api.input.Routing
 import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.Orientation
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.map.TileLayer
 import io.github.sndnv.owe.api.map.TileRectangle
 import io.github.sndnv.owe.api.module.migration.EntityTypeState
+import io.github.sndnv.owe.api.movement.CostProfile
+import io.github.sndnv.owe.api.movement.MovementLayer
+import io.github.sndnv.owe.api.movement.PathingSettings
+import io.github.sndnv.owe.api.movement.Transition
 import io.github.sndnv.owe.api.placement.Candidate
 import io.github.sndnv.owe.api.placement.Condition
 import io.github.sndnv.owe.api.placement.DemolitionPlan
@@ -56,6 +61,7 @@ import io.github.sndnv.owe.simulation.map.PlacementConditions
 import io.github.sndnv.owe.simulation.map.PlannedPlacements
 import io.github.sndnv.owe.simulation.map.Routes
 import io.github.sndnv.owe.simulation.map.SpaceTiles
+import io.github.sndnv.owe.simulation.movement.MovementRegistry
 import io.github.sndnv.owe.simulation.scheduling.ActiveSet
 import io.github.sndnv.owe.simulation.scheduling.LongBuffer
 import io.github.sndnv.owe.simulation.scheduling.Scheduler
@@ -83,7 +89,12 @@ final class TickRunner(
   placementConditions: Seq[PlacementCondition] = Seq.empty,
   placementHandler: PlacementHandler = PlacementHandler.Free,
   undoSettings: UndoSettings = UndoSettings.Disabled,
-  undo: Vector[SimulationState.UndoRecord] = Vector.empty
+  undo: Vector[SimulationState.UndoRecord] = Vector.empty,
+  movementLayers: Seq[MovementLayer] = Seq.empty,
+  costProfiles: Seq[CostProfile] = Seq.empty,
+  transitions: Seq[Transition] = Seq.empty,
+  movement: Option[SimulationState.SpaceMovement] = None,
+  pathingSettings: PathingSettings = PathingSettings.Disabled
 ) {
   require(partitions > 0, s"Partitions must be positive but [$partitions] provided")
   requireUniqueNames(kind = "system", names = systems.map(_.name))
@@ -101,11 +112,29 @@ final class TickRunner(
   private val activeByType: Vector[LongBuffer] = registry.types.map(_ => LongBuffer(initialCapacity = 16))
   private val outboxes: Vector[Outbox] = Vector.fill(partitions)(Outbox())
   private val effects: EffectRegistry = EffectRegistry(areaEffects, registry)
+  private val layerRegistry: LayerRegistry = LayerRegistry(layers)
+  private val movementRegistry: MovementRegistry = MovementRegistry(
+    movementLayers = movementLayers,
+    costProfiles = costProfiles,
+    moduleTransitions = transitions,
+    tileLayers = layerRegistry,
+    registry = registry
+  )
   private val tiles: Option[SpaceTiles] =
-    mapStore.map(found => SpaceTiles(mapStore = found, store = store, registry = registry, effects = effects, space = space))
+    mapStore.map(found =>
+      SpaceTiles(
+        mapStore = found,
+        store = store,
+        registry = registry,
+        effects = effects,
+        movement = movementRegistry,
+        space = space,
+        seed = seed
+      )
+    )
   private val conditions: PlacementConditions = PlacementConditions(
     registry = registry,
-    layers = LayerRegistry(layers),
+    layers = layerRegistry,
     placementConditions = placementConditions
   )
   private val updateContexts: Vector[BoundUpdateContext] =
@@ -115,7 +144,7 @@ final class TickRunner(
   private val receiveContext: BoundReceiveContext =
     BoundReceiveContext(store = store, spaceTiles = tiles, seed = seed, purposes = purposes, sink = sink)
   private val receiveOutbox: Outbox = Outbox()
-  private val spawnContext: BoundSpawnContext = BoundSpawnContext(store)
+  private val spawnContext: BoundSpawnContext = BoundSpawnContext(store = store, spaceTiles = tiles)
   private val readContext: BoundReadContext =
     BoundReadContext(store = store, viewSpace = space, spaceTiles = tiles, sink = sink)
   private val setupContext: BoundSetupContext = BoundSetupContext(
@@ -153,6 +182,7 @@ final class TickRunner(
     setupContext.bind(tick)
     try setup(setupContext)
     finally setupContext.unbind()
+    tiles.foreach(_.refreshWalkers().foreach(scheduler.notify))
   }
 
   def inspect[A](tick: Tick)(read: SystemView => A): A = {
@@ -190,17 +220,15 @@ final class TickRunner(
   )(
     initializer: SpawnContext => Unit
   ): EntityId = {
-    val id = requireTiles().place(
+    val id = placeEntity(
       entityType = entityType,
       origin = origin,
       orientation = orientation,
       variant = variant,
-      faction = faction
-    )
-    spawnContext.bind(id)
-    try initializer(spawnContext)
-    finally spawnContext.unbind()
-    scheduler.request(id, wake)
+      faction = faction,
+      wake = wake
+    )(initializer)
+    settle()
     id
   }
 
@@ -233,15 +261,42 @@ final class TickRunner(
         }
       case CoreAction.PlaceLine(name, from, to, routing) =>
         placing(name) { (entityType, placement, size) =>
-          planPlacement(
-            entityType = entityType,
-            placement = placement,
-            origins = Routes.line(from = from, to = to, routing = routing).filter(size.bounds.contains),
-            orientation = None,
-            area = None,
-            player = player,
-            tick = tick
-          )
+          val spaceTiles = requireTiles()
+          def holds(tile: TileCoordinate): Boolean = {
+            val occupant = spaceTiles.occupant(tile)
+            !occupant.isEmpty && (store.typeOf(occupant) eq entityType)
+          }
+          val route = inspect(tick) { view =>
+            Routes.line(from = from, to = to, routing = routing, size = size) { tile =>
+              holds(tile) || placement.orientations.exists { allowed =>
+                conditions
+                  .checkEngine(
+                    tiles = spaceTiles,
+                    view = view,
+                    candidate = Candidate(
+                      entityType = entityType,
+                      origin = tile,
+                      orientation = allowed,
+                      variant = 0,
+                      faction = FactionId.Empty
+                    ),
+                    planned = PlannedPlacements.Empty
+                  )
+                  .isEmpty
+              }
+            }
+          }
+          route.fold(ProbeResult.Rejected(Rejection.Engine.NoRoute)) { found =>
+            planPlacement(
+              entityType = entityType,
+              placement = placement,
+              origins = found.filterNot(tile => routing == Routing.Pathfind && holds(tile)),
+              orientation = None,
+              area = None,
+              player = player,
+              tick = tick
+            )
+          }
         }
       case CoreAction.PlaceArea(name, area) =>
         placing(name) { (entityType, placement, size) =>
@@ -304,36 +359,48 @@ final class TickRunner(
   def records: Vector[SimulationState.UndoRecord] =
     recorded
 
-  def placeStructure(structure: MapContent.Structure, tick: Tick): EntityId = {
-    val entityType = registry.byName.get(structure.entityType) match {
-      case Some(found) => found
-      case None        => throw IllegalArgumentException(s"Structure type [${structure.entityType}] is not registered")
-    }
-    val candidate = Candidate(
-      entityType = entityType,
-      origin = structure.origin,
-      orientation = structure.orientation,
-      variant = structure.variant,
-      faction = structure.faction
-    )
-    checkGroup(tick, candidate).foreach { label =>
-      throw IllegalArgumentException(
-        s"Structure [${structure.entityType}] at [${structure.origin.x}, ${structure.origin.y}] cannot be placed: [$label]"
+  def placeStructures(structures: Vector[MapContent.Structure], tick: Tick): Unit = {
+    structures.foreach { structure =>
+      val entityType = registry.byName.get(structure.entityType) match {
+        case Some(found) => found
+        case None        => throw IllegalArgumentException(s"Structure type [${structure.entityType}] is not registered")
+      }
+      val candidate = Candidate(
+        entityType = entityType,
+        origin = structure.origin,
+        orientation = structure.orientation,
+        variant = structure.variant,
+        faction = structure.faction
       )
+      if (conditions.hasCustom) settle()
+      checkGroup(tick, candidate).foreach { label =>
+        throw IllegalArgumentException(
+          s"Structure [${structure.entityType}] at [${structure.origin.x}, ${structure.origin.y}] cannot be placed: [$label]"
+        )
+      }
+      placeGroup(candidate, tick): Unit
     }
-    placeGroup(candidate, tick).head
+    settle()
   }
 
-  def rebuild(): Unit =
+  def rebuild(tick: Tick): Unit =
     tiles match {
-      case Some(spaceTiles) => spaceTiles.rebuild()
-      case None             =>
+      case Some(spaceTiles) =>
+        spaceTiles.rebuild()
+        spaceTiles.restoreMovement(state = movement, tick = tick)
+      case None =>
         val placed = registry.types.filter(_.placement.isDefined).map(store.count(_, space)).sum
         require(placed == 0, s"Space [${space.value}] has no map but [$placed] placed entities")
+        val mobile = registry.types.filter(_.movement.isDefined).map(store.count(_, space)).sum
+        require(mobile == 0, s"Space [${space.value}] has no map but [$mobile] mobile entities")
+        require(movement.isEmpty, s"Space [${space.value}] has no map but has movement state")
     }
 
   def caches: Option[SimulationCaches.Space] =
     tiles.map(_.caches)
+
+  def movementState: Option[SimulationState.SpaceMovement] =
+    tiles.flatMap(_.movementState)
 
   private def requireTiles(): SpaceTiles =
     tiles match {
@@ -480,6 +547,7 @@ final class TickRunner(
 
   private def commitPlacement(plan: PlacementPlan, price: Long, tick: Tick): Vector[EntityId] = {
     val groups = plan.placements.map(placeGroup(_, tick))
+    settle()
     commit(tick)(context => placementHandler.apply(context = context, plan = plan, price = price, placed = groups.map(_.head)))
     groups.flatten
   }
@@ -489,8 +557,32 @@ final class TickRunner(
     id +: atomicChildren(candidate, id).toVector.flatten.map(placeCandidate(_, tick))
   }
 
+  private def placeEntity(
+    entityType: EntityType,
+    origin: TileCoordinate,
+    orientation: Orientation,
+    variant: Int,
+    faction: FactionId,
+    wake: WakeRequest
+  )(
+    initializer: SpawnContext => Unit
+  ): EntityId = {
+    val id = requireTiles().place(
+      entityType = entityType,
+      origin = origin,
+      orientation = orientation,
+      variant = variant,
+      faction = faction
+    )
+    spawnContext.bind(id)
+    try initializer(spawnContext)
+    finally spawnContext.unbind()
+    scheduler.request(id, wake)
+    id
+  }
+
   private def placeCandidate(candidate: Candidate, tick: Tick): EntityId = {
-    val id = place(
+    val id = placeEntity(
       entityType = candidate.entityType,
       origin = candidate.origin,
       orientation = candidate.orientation,
@@ -600,6 +692,7 @@ final class TickRunner(
     commit(tick)(context => placementHandler.apply(context = context, plan = plan, price = price))
     demolish(plan.entities)
     orphans.foreach(spaceTiles.unlink)
+    settle()
     removed
   }
 
@@ -663,7 +756,7 @@ final class TickRunner(
     val restored = recorded(position).removed.flatMap { state =>
       val entityType = registry.byName(state.name)
       val entities = ColumnStates.candidates(registry, state).map { candidate =>
-        place(
+        placeEntity(
           entityType = entityType,
           origin = candidate.origin,
           orientation = candidate.orientation,
@@ -687,8 +780,10 @@ final class TickRunner(
       else spaceTiles.link(child = id, parent = EntityId.Empty, slot = 0)
     }
     recorded = recorded.patch(position, Vector.empty, 1)
+    settle()
     commit(tick)(context => placementHandler.apply(context = context, plan = plan, price = price, restored = restored.map(_._2)))
     demolish(plan.removing)
+    settle()
   }
 
   private def checkEngine(tick: Tick, candidate: Candidate, planned: PlannedPlacements): Option[String] =
@@ -732,9 +827,13 @@ final class TickRunner(
     observe(observer, TickStage.Activation)(groupByType(scheduler.activate(tick)))
     observe(observer, TickStage.StartSystems)(runSystems(SystemStage.Start, tick))
     phaseStages.foreach { (phase, systemStage, updateStage, systemsStage) =>
+      if (phase == Phase.Walkers) observe(observer, TickStage.Motion) {
+        settle()
+        advance(tick)
+      }
       observe(observer, updateStage) {
         val updated = update(phase, tick)
-        merge()
+        merge(tick)
         updated
       }
       observe(observer, systemsStage)(runSystems(systemStage, tick))
@@ -744,6 +843,7 @@ final class TickRunner(
       applyDeaths()
       delivered
     }
+    observe(observer, TickStage.Pathing)(servePaths())
     observe(observer, TickStage.EndSystems)(runSystems(SystemStage.End, tick))
     observe(observer, TickStage.Events) {
       val handled = flushEvents(tick)
@@ -789,15 +889,24 @@ final class TickRunner(
     typesByPhase(phase.ordinal).map(activeByType(_).size).sum
   }
 
-  private def merge(): Unit = {
+  private def merge(tick: Tick): Unit = {
     outboxes.flatMap(_.spawns).sortBy(request => (request.source, request.sequence)).foreach { request =>
       val id = store.spawn(request.entityType, space)
-      spawnContext.bind(id)
-      try request.initializer(spawnContext)
-      finally spawnContext.unbind()
+      spawnContext.initialize(id)(request.initializer)
       scheduler.request(id, request.wake)
     }
+    outboxes.flatMap(_.movements).sortBy(request => (request.walker, request.sequence)).foreach {
+      case Outbox.MovementRequest.Route(walker, _, goal, priority, shared) =>
+        requireTiles().route(walker = walker, goal = goal, priority = priority, shared = shared, tick = tick)
+      case Outbox.MovementRequest.Roam(walker, _, roaming, home, priority) =>
+        if (requireTiles().roam(walker = walker, roaming = roaming, home = home, priority = priority, tick = tick))
+          scheduler.notify(walker)
+    }
+    outboxes.flatMap(_.hubs).sortBy(change => (change.hub.entity, change.sequence)).foreach { change =>
+      if (change.declared) requireTiles().declareHub(change.hub) else requireTiles().removeHub(change.hub)
+    }
     events ++= outboxes.flatMap(_.events).sortBy(record => (record.source, record.sequence)).map(_.event)
+    outboxes.flatMap(_.stamps).sortBy(stamp => (stamp.walker, stamp.sequence)).foreach(_.write())
     outboxes.foreach { outbox =>
       (0 until outbox.wakeIds.size).foreach { position =>
         scheduler.request(EntityId.fromValue(outbox.wakeIds(position)), WakeRequest.fromValue(outbox.wakeRequests(position)))
@@ -827,6 +936,7 @@ final class TickRunner(
                 spaceTiles.fitsSlot(child = child, parent = change.initiator, slot = spaceTiles.placementOf(child).slot)
               )
               .foreach(spaceTiles.unlink)
+            settle()
             change.parts.zip(created).foreach { (part, id) =>
               scheduler.request(id, part.wake)
               initialize(tick, id)(part.initializer)
@@ -842,6 +952,7 @@ final class TickRunner(
             }
             demolish(children)
             orphans.foreach(spaceTiles.unlink)
+            settle()
             changed ++= children
           }
       }
@@ -860,6 +971,7 @@ final class TickRunner(
   }
 
   private def deliver(tick: Tick): Int = {
+    tiles.foreach(_.claim().foreach(scheduler.notify))
     applyChanges(tick)
     pending.sortInPlace()
     var delivered = 0
@@ -939,10 +1051,38 @@ final class TickRunner(
     removed.foreach { id =>
       scheduler.cancel(id)
       if (isPlaced(id)) tiles.foreach(_.remove(id))
+      tiles.foreach(_.removeWalker(id))
       store.despawn(id)
     }
     tiles.foreach(spaceTiles => orphans.foreach(spaceTiles.unlink))
+    settle()
   }
+
+  private def advance(tick: Tick): Int =
+    tiles.fold(0) { spaceTiles =>
+      val (moved, woken) = spaceTiles.advance(tick)
+      typesByPhase(Phase.Walkers.ordinal).foreach { typeIndex =>
+        val ids = activeByType(typeIndex)
+        val updated = (0 until ids.size).map(position => EntityId.fromValue(ids(position))) ++
+          woken.filter(store.typeIndexOf(_) == typeIndex)
+        ids.clear()
+        updated.distinct.sorted.foreach(id => ids.add(id.value))
+      }
+      moved
+    }
+
+  private def servePaths(): Int =
+    tiles.fold(0) { spaceTiles =>
+      val served = spaceTiles.servePaths(pathingSettings.budget)
+      served.foreach(scheduler.notify)
+      served.size
+    }
+
+  private def settle(): Unit =
+    tiles.foreach { spaceTiles =>
+      spaceTiles.refreshNetworks().foreach(scheduler.notify)
+      spaceTiles.refreshWalkers().foreach(scheduler.notify)
+    }
 
   private def isPlaced(id: EntityId): Boolean =
     store.typeOf(id).placement.isDefined

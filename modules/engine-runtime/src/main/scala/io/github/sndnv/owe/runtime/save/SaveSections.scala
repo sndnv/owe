@@ -29,7 +29,8 @@ private[runtime] object SaveSections {
           wakeTicks = space.wakes.map(_._2.value),
           notified = space.notified.map(_.value),
           map = space.map.map(toMapSection),
-          undo = space.undo.map(toUndoRecordSection)
+          undo = space.undo.map(toUndoRecordSection),
+          movement = space.movement.map(MovementSections.toSection)
         )
       },
       entityTypes = state.entityTypes.map(toEntityTypeSection)
@@ -52,7 +53,8 @@ private[runtime] object SaveSections {
           wakes = space.wakeEntities.toVector.lazyZip(space.wakeTicks).map((id, tick) => EntityId.fromValue(id) -> Tick(tick)),
           notified = space.notified.toVector.map(EntityId.fromValue),
           map = space.map.map(toSpaceMap),
-          undo = space.undo.toVector.map(toUndoRecord)
+          undo = space.undo.toVector.map(toUndoRecord),
+          movement = space.movement.map(MovementSections.toState)
         )
       },
       entityTypes = save.entityTypes.toVector.map(toEntityTypeState)

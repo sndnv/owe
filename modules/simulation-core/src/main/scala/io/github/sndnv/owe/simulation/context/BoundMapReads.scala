@@ -11,6 +11,11 @@ import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.map.TileLayer
 import io.github.sndnv.owe.api.map.TileRectangle
+import io.github.sndnv.owe.api.movement.Location
+import io.github.sndnv.owe.api.movement.MovementStatus
+import io.github.sndnv.owe.api.movement.NetworkId
+import io.github.sndnv.owe.api.movement.Position
+import io.github.sndnv.owe.api.movement.Segment
 import io.github.sndnv.owe.api.placement.Placed
 import io.github.sndnv.owe.simulation.map.SpaceTiles
 
@@ -43,6 +48,23 @@ private[simulation] trait BoundMapReads {
 
   def foreach(entityType: EntityType, area: TileRectangle)(visit: EntityId => Unit): Unit =
     boundTiles.foreach(entityType, area)(visit)
+
+  def foreach(entityType: EntityType, area: TileRectangle, network: NetworkId)(visit: EntityId => Unit): Unit =
+    boundTiles.foreach(entityType = entityType, area = area, network = network)(visit)
+
+  def attachmentsOf(entity: EntityId): Vector[TileCoordinate] = boundTiles.attachmentsOf(entity)
+
+  def networkOf(entity: EntityId): NetworkId = boundTiles.networkOf(entity)
+
+  def locationOf(entity: EntityId): Location = boundTiles.locationOf(entity)
+
+  def statusOf(entity: EntityId): MovementStatus = boundTiles.statusOf(entity)
+
+  def targetOf(entity: EntityId): EntityId = boundTiles.targetOf(entity)
+
+  def positionOf(entity: EntityId): Position = boundTiles.positionOf(entity)
+
+  def segmentOf(entity: EntityId): Option[Segment] = boundTiles.segmentOf(entity)
 
   def factionCount(chunk: Int, faction: FactionId): Int = boundTiles.factionCount(chunk, faction)
 

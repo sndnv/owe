@@ -12,8 +12,10 @@ import io.github.sndnv.owe.game.testbed.TestbedActions
 import io.github.sndnv.owe.game.testbed.TestbedModule
 import io.github.sndnv.owe.runtime.save.Crates
 import io.github.sndnv.owe.runtime.save.Plots
+import io.github.sndnv.owe.runtime.save.Rovers
 import io.github.sndnv.owe.runtime.save.SaveFormat
 import io.github.sndnv.owe.runtime.save.SaveScenarios
+import io.github.sndnv.owe.runtime.save.Trails
 import io.github.sndnv.owe.simulation.Simulation
 import io.github.sndnv.owe.simulation.map.MapContent
 import org.scalatest.flatspec.AnyFlatSpec
@@ -63,6 +65,50 @@ class HeavyModeSpec extends AnyFlatSpec with Matchers {
 
     Divergence.find(run(identity), checked) shouldBe None
     checked.last.subsystems.keySet.count(_.startsWith("map/0")) shouldBe 8
+  }
+
+  it should "continue simulations with movement layers on loaded copies exactly like a plain run" in {
+    val heavy = HeavyMode(
+      format = SaveFormat.Current,
+      module = () => Trails(),
+      settings = SaveScenarios.settings.copy(partitions = 3),
+      interval = 3L
+    )
+    def run(after: Simulation => Simulation): Vector[Checksums] = {
+      var simulation = SaveScenarios.trails(ticks = 0)
+      (0 until 30).map { _ =>
+        simulation.step()
+        simulation = after(simulation)
+        Checksums.of(simulation)
+      }.toVector
+    }
+
+    val checked = run(heavy.check)
+
+    Divergence.find(run(identity), checked) shouldBe None
+    checked.map(_.subsystems("movement/0")).distinct.size should be > 2
+  }
+
+  it should "continue simulations with queued, routed and moving walkers on loaded copies exactly like a plain run" in {
+    val heavy = HeavyMode(
+      format = SaveFormat.Current,
+      module = () => Rovers(),
+      settings = SaveScenarios.settings.copy(partitions = 3),
+      interval = 3L
+    )
+    def run(after: Simulation => Simulation): Vector[Checksums] = {
+      var simulation = SaveScenarios.rovers(ticks = 0)
+      (0 until 30).map { _ =>
+        simulation.step()
+        simulation = after(simulation)
+        Checksums.of(simulation)
+      }.toVector
+    }
+
+    val checked = run(heavy.check)
+
+    Divergence.find(run(identity), checked) shouldBe None
+    checked.map(_.subsystems("movement/0")).distinct.size should be > 10
   }
 
   it should "compare the derived caches of the original and the loaded copy" in {
