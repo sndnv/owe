@@ -7,6 +7,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import scala.collection.mutable
+import scala.util.Random
 
 class HubsSpec extends AnyFlatSpec with Matchers {
   import HubTreeSpec.Cart
@@ -196,10 +197,10 @@ class HubsSpec extends AnyFlatSpec with Matchers {
 
     fixture.paint(tile(1, 0), 'g')
     val change = fixture.graph.rebuild(Vector(tile(1, 0)))
-    change.removed shouldBe Vector(tile(0, 0).value)
-    fixture.hubs.invalidate(change.removed.map(1 -> _))
+    change.touched shouldBe Vector(tile(0, 0).value)
+    fixture.hubs.invalidate(change.touched.map(1 -> _))
     fixture.hubs.cached.size shouldBe 3
-    fixture.hubs.invalidate(change.removed.map(0 -> _))
+    fixture.hubs.invalidate(change.touched.map(0 -> _))
     fixture.hubs.cached shouldBe Vector((second, Hubs.AllRoots), (third, tile(4, 0).value))
     costTo(id = 1, at = tile(0, 0), from = tile(2, 0)) shouldBe 1280L
 
@@ -218,6 +219,75 @@ class HubsSpec extends AnyFlatSpec with Matchers {
     fixture.hubs.restore(Vector(second, third))
     fixture.hubs.state shouldBe Vector(second, third)
     fixture.hubs.cached shouldBe Vector.empty
+  }
+
+  it should "leave only from declared hubs of the walker's profile and pick among equally near hubs by entity" in {
+    val fixture = Fixture()
+    fixture.draw("rrrrrrrrr", "....r....")
+    fixture.attach(entity(8), tile(0, 0))
+    fixture.attach(entity(3), tile(8, 0))
+    Vector(5, 6, 9).foreach(id => fixture.attach(entity(id), tile(4, 1)))
+    val west = fixture.key(entity = entity(8), profile = Walker, direction = Hub.Direction.To)
+    val east = fixture.key(entity = entity(3), profile = Walker, direction = Hub.Direction.To)
+    val leaving = fixture.key(entity = entity(5), profile = Walker, direction = Hub.Direction.From)
+    val other = fixture.key(entity = entity(6), profile = Walker, direction = Hub.Direction.From)
+    val arriving = fixture.key(entity = entity(9), profile = Walker, direction = Hub.Direction.To)
+    val carted = fixture.key(entity = entity(9), profile = Cart, direction = Hub.Direction.From)
+    Vector(other, west, leaving, east).foreach(fixture.hubs.declare)
+    val walk = Vector(PathSearch.Target(step = step(tile(1, 0)), entity = None))
+    def walked(): (Option[EntityId], Vector[PathSearch.Step], Long) =
+      fixture.route(profile = Walker, from = tile(4, 1), targets = walk) match {
+        case PathSearch.Result.Found(target, steps, cost, _) => (target, steps, cost)
+        case found                                           => fail(s"Unexpected result [$found]")
+      }
+    val expected = (Option.empty[EntityId], (Vector(tile(4, 1)) ++ (4 to 1 by -1).map(x => tile(x, 0))).map(step), 1024L)
+
+    fixture.route(
+      profile = Walker,
+      from = tile(4, 1),
+      targets = to(entity(8), tile(0, 0)) ++ to(entity(3), tile(8, 0))
+    ) shouldBe PathSearch.Result.Found(
+      target = Some(entity(3)),
+      steps = (Vector(tile(4, 1)) ++ (4 to 8).map(x => tile(x, 0))).map(step),
+      cost = 1280L,
+      expanded = 2
+    )
+    walked() shouldBe expected
+    fixture.hubs.cached shouldBe Vector((east, Hubs.AllRoots), (leaving, tile(4, 1).value), (west, Hubs.AllRoots))
+
+    fixture.hubs.remove(leaving)
+    walked() shouldBe expected
+    fixture.hubs.cached shouldBe Vector((east, Hubs.AllRoots), (other, tile(4, 1).value), (west, Hubs.AllRoots))
+    fixture.calls shouldBe Vector.empty
+
+    fixture.hubs.removeEntity(entity(6))
+    fixture.hubs.declare(arriving)
+    fixture.hubs.declare(carted)
+    walked() shouldBe expected
+    fixture.hubs.cached shouldBe Vector((east, Hubs.AllRoots), (west, Hubs.AllRoots))
+    fixture.calls shouldBe Vector((walk, Long.MaxValue))
+
+    fixture.hubs.restore(Vector(west, carted))
+    walked() shouldBe expected
+    fixture.hubs.restore(Vector(leaving, carted))
+    walked() shouldBe expected
+    fixture.hubs.cached shouldBe Vector((leaving, tile(4, 1).value))
+    fixture.calls.size shouldBe 2
+  }
+
+  it should "order their keys by entity, then layer, then profile, then direction" in {
+    val ordered = for {
+      found <- Vector(
+        EntityId(index = 1, generation = 3),
+        EntityId(index = 2, generation = 0),
+        EntityId(index = 2, generation = 1)
+      )
+      layer <- Vector(0, 1)
+      profile <- Vector(0, 3)
+      direction <- Vector(Hub.Direction.To, Hub.Direction.From)
+    } yield Hubs.Key(entity = found, layer = layer, profile = profile, direction = direction)
+
+    Random(3L).shuffle(ordered).sorted shouldBe ordered
   }
 }
 

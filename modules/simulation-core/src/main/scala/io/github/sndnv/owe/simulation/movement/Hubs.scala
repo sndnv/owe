@@ -15,18 +15,23 @@ final class Hubs(
   attachmentsOf: EntityId => Vector[TileCoordinate]
 ) {
   private val declared: mutable.TreeSet[Hubs.Key] = mutable.TreeSet.empty
+  private val leaving: mutable.TreeSet[Hubs.Key] = mutable.TreeSet.empty
   private val trees: mutable.TreeMap[(Hubs.Key, Int), HubTree] = mutable.TreeMap.empty
 
-  def declare(key: Hubs.Key): Unit =
-    declared += key: Unit
+  def declare(key: Hubs.Key): Unit = {
+    declared += key
+    if (key.direction == Hub.Direction.From) leaving += key: Unit
+  }
 
   def remove(key: Hubs.Key): Unit = {
     declared -= key
+    leaving -= key
     trees.filterInPlace((cached, _) => cached._1 != key): Unit
   }
 
   def removeEntity(entity: EntityId): Unit = {
     declared.filterInPlace(_.entity != entity)
+    leaving.filterInPlace(_.entity != entity)
     trees.filterInPlace((cached, _) => cached._1.entity != entity): Unit
   }
 
@@ -47,15 +52,14 @@ final class Hubs(
     val rest = targets.filterNot(_.entity.exists(hubbed.contains))
     val viaHubs = hubbed.flatMap { entity =>
       val tree = treeTo(Hubs.Key(entity = entity, layer = layer, profile = profile, direction = Hub.Direction.To))
-      tree.reach(from).filter(_.cost <= maxCost).map(found => Hubs.Reached(target = Some(entity), tree = tree, reach = found))
+      tree.reach(from, maxCost).map(found => Hubs.Reached(target = Some(entity), tree = tree, reach = found))
     }
     val limit = viaHubs.map(_.reach.cost).minOption.getOrElse(maxCost)
     val outward = if (rest.isEmpty) None else treeFrom(layer = layer, profile = profile, tile = from)
     val viaOrigin = outward.toVector.flatMap { tree =>
       rest.filter(_.step.layer == layer).flatMap { target =>
         tree
-          .reach(target.step.tile)
-          .filter(_.cost <= limit)
+          .reach(target.step.tile, limit)
           .map(found => Hubs.Reached(target = target.entity, tree = tree, reach = found))
       }
     }
@@ -80,8 +84,10 @@ final class Hubs(
 
   def restore(keys: Vector[Hubs.Key]): Unit = {
     declared.clear()
+    leaving.clear()
     trees.clear()
-    declared ++= keys: Unit
+    declared ++= keys
+    leaving ++= keys.filter(_.direction == Hub.Direction.From): Unit
   }
 
   def cached: Vector[(Hubs.Key, Int)] =
@@ -97,11 +103,8 @@ final class Hubs(
   }
 
   private def treeFrom(layer: Int, profile: Int, tile: TileCoordinate): Option[HubTree] =
-    declared
-      .find { key =>
-        key.layer == layer && key.profile == profile && key.direction == Hub.Direction.From &&
-        attachmentsOf(key.entity).contains(tile)
-      }
+    leaving
+      .find(key => key.layer == layer && key.profile == profile && attachmentsOf(key.entity).contains(tile))
       .map(key => trees.getOrElseUpdate((key, tile.value), build(key = key, roots = Vector(tile))))
 
   private def build(key: Hubs.Key, roots: Vector[TileCoordinate]): HubTree =
@@ -122,7 +125,15 @@ object Hubs {
   final case class Key(entity: EntityId, layer: Int, profile: Int, direction: Hub.Direction)
 
   object Key {
-    given Ordering[Key] = Ordering.by(key => (key.entity, key.layer, key.profile, key.direction.ordinal))
+    given Ordering[Key] = (first: Key, second: Key) => {
+      val byEntity = Ordering[EntityId].compare(first.entity, second.entity)
+      val byLayer = Integer.compare(first.layer, second.layer)
+      val byProfile = Integer.compare(first.profile, second.profile)
+      if (byEntity != 0) byEntity
+      else if (byLayer != 0) byLayer
+      else if (byProfile != 0) byProfile
+      else Integer.compare(first.direction.ordinal, second.direction.ordinal)
+    }
   }
 
   final case class Reached(target: Option[EntityId], tree: HubTree, reach: HubTree.Reach)

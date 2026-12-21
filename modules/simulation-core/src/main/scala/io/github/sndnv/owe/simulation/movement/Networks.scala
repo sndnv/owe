@@ -57,8 +57,8 @@ final class Networks(
       val pending = changes(layer)
       if (pending.nonEmpty) {
         val change = graph.rebuild(pending.toVector)
-        rebuilt ++= change.removed.map(layer -> _)
-        change.removed.foreach(key => members(layer).remove(key).foreach(recheck))
+        rebuilt ++= change.touched.map(layer -> _)
+        change.relabelled.foreach(key => members(layer).remove(key).foreach(recheck))
         change.shifted.foreach(key => members(layer).get(key).foreach(recheck))
         registry.attachedTypes(layer).foreach { typeIndex =>
           registry.attachments(typeIndex).foreach { reach =>

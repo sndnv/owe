@@ -175,6 +175,80 @@ class HubTreeSpec extends AnyFlatSpec with Matchers {
       }
     }
   }
+
+  it should "settle only as far as its lookups need" in {
+    val fixture = Fixture()
+    fixture.draw(Vector.fill(8)("r" * 12)*)
+    val tree = fixture.tree(profile = Walker, direction = Hub.Direction.To, roots = Vector(tile(0, 0)))
+
+    tree.settled shouldBe 0
+    fixture.costs(tree, tile(0, 0)) shouldBe Vector(Some(0L))
+    tree.settled shouldBe 1
+    fixture.costs(tree, tile(1, 0)) shouldBe Vector(Some(256L))
+    tree.settled shouldBe 3
+    fixture.costs(tree, tile(3, 0)) shouldBe Vector(Some(768L))
+    tree.settled shouldBe 10
+    fixture.costs(tree, tile(1, 0)) shouldBe Vector(Some(256L))
+    tree.settled shouldBe 10
+    tree.reach(tile(9, 7), 768L) shouldBe None
+    tree.settled shouldBe 10
+    fixture.costs(tree, tile(11, 0)) shouldBe Vector(Some(2816L))
+    tree.settled shouldBe 66
+    fixture.costs(tree, tile(11, 7)) shouldBe Vector(Some(4608L))
+    tree.settled shouldBe 93
+  }
+
+  it should "settle nothing for tiles off its network" in {
+    val fixture = Fixture()
+    fixture.draw("rrr.r")
+    val tree = fixture.tree(profile = Walker, direction = Hub.Direction.To, roots = Vector(tile(0, 0)))
+
+    fixture.costs(tree, tile(3, 0), tile(2, 1)) shouldBe Vector(None, None)
+    tree.settled shouldBe 0
+  }
+
+  it should "answer every lookup as A* does within its limit, with routes that don't depend on what was looked up before" in {
+    val random = Random(11L)
+    (0 until 60).foreach { _ =>
+      val fixture = Fixture()
+      MapContent.rowMajor(HubTreeSpec.mapSize).foreach { at =>
+        val roll = random.nextInt(20)
+        fixture.paint(at, if (roll < 11) 'r' else if (roll < 13) 'g' else if (roll < 15) 'p' else '.')
+        if (random.nextInt(5) == 0) fixture.raise(at, random.nextInt(3))
+      }
+      fixture.rebuild()
+      val profile = random.nextInt(2)
+      val network = MapContent.rowMajor(HubTreeSpec.mapSize).filter(fixture.tiles.classAt(0, _) != 0)
+      val roots = random.shuffle(network).take(1 + random.nextInt(3)).sorted
+      val all = MapContent.rowMajor(HubTreeSpec.mapSize)
+
+      Vector(Hub.Direction.To, Hub.Direction.From).foreach { direction =>
+        val reference = fixture.tree(profile = profile, direction = direction, roots = roots)
+        val expected = all.map(reference.reach(_))
+        val searched = all.map { at =>
+          direction match {
+            case Hub.Direction.To   => fixture.searched(profile = profile, from = at, to = roots)
+            case Hub.Direction.From =>
+              roots.flatMap(root => fixture.searched(profile = profile, from = root, to = Vector(at))).minOption
+          }
+        }
+        val tree = fixture.tree(profile = profile, direction = direction, roots = roots)
+        random.shuffle(all.indices.toVector).foreach { index =>
+          val limit = if (random.nextBoolean()) Long.MaxValue else random.nextInt(3000).toLong
+          val found = tree.reach(all(index), limit)
+          found.map(_.cost) shouldBe searched(index).filter(_ <= limit)
+          found.map(tree.routeOf) shouldBe expected(index).filter(_.cost <= limit).map(reference.routeOf)
+          found.foreach { reached =>
+            val route = tree.routeOf(reached)
+            val (start, end) = if (direction == Hub.Direction.To) (route.head, route.last) else (route.last, route.head)
+            start shouldBe all(index)
+            roots should contain(end)
+            fixture.costOf(profile, route) shouldBe reached.cost
+          }
+        }
+      }
+    }
+  }
 }
 
 object HubTreeSpec {

@@ -181,13 +181,16 @@ final class PlacementConditions(
     val oriented = placement.oriented(candidate.variant, candidate.orientation)
     val origin = candidate.origin
     selection match {
-      case Condition.Tiles.Footprint        => PlannedPlacements.positionsOf(candidate)
-      case Condition.Tiles.Access           => oriented.access.map(offset => (origin.x + offset.dx, origin.y + offset.dy))
+      case Condition.Tiles.Footprint        => PlannedPlacements.positionsAt(origin, oriented.footprint.offsets)
+      case Condition.Tiles.Access           => PlannedPlacements.positionsAt(origin, oriented.access)
       case Condition.Tiles.Offsets(offsets) =>
         val canonical = placement.variants(candidate.variant).footprint
-        offsets
-          .map(offset => candidate.orientation.transform(offset = offset, width = canonical.width, height = canonical.height))
-          .map(offset => (origin.x + offset.dx, origin.y + offset.dy))
+        PlannedPlacements.positionsAt(
+          origin,
+          offsets.map(offset =>
+            candidate.orientation.transform(offset = offset, width = canonical.width, height = canonical.height)
+          )
+        )
     }
   }
 

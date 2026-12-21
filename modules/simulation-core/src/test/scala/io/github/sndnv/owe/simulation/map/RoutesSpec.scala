@@ -64,34 +64,39 @@ class RoutesSpec extends AnyFlatSpec with Matchers {
 
   they should "find shortest routes that take the first of east, west, north and south that gets closer" in {
     val random = Random(5L)
-    var routed = 0
-    (0 until 300).foreach { round =>
-      val blocked = Vector.fill(mapSize.width * mapSize.height)(random.nextInt(100) < 30)
-      def passable(tile: TileCoordinate): Boolean = !blocked(tile.y * mapSize.width + tile.x)
-      val from = TileCoordinate(x = random.nextInt(mapSize.width), y = random.nextInt(mapSize.height))
-      val to = TileCoordinate(x = random.nextInt(mapSize.width), y = random.nextInt(mapSize.height))
-      val oracle = Oracle(passable = passable, to = to)
-      val found = Routes.line(from = from, to = to, routing = Routing.Pathfind, size = mapSize)(passable)
+    val chunked = MapSize(width = 40, height = 36)
+    randomRoutes(random = random, size = mapSize, rounds = 300).size should be > 100
+    val routes = randomRoutes(random = random, size = chunked, rounds = 200)
+    routes.count(_.map(chunked.chunkIndex).distinct.size > 2) should be > 30
+    routes.count(_.exists(tile => tile.x >= 32 || tile.y >= 32)) should be > 30
+  }
 
-      withClue(s"round [$round] from [${from.x}, ${from.y}] to [${to.x}, ${to.y}]: ") {
+  private def randomRoutes(random: Random, size: MapSize, rounds: Int): Vector[Vector[TileCoordinate]] =
+    (0 until rounds).toVector.flatMap { round =>
+      val blocked = Vector.fill(size.width * size.height)(random.nextInt(100) < 30)
+      def passable(tile: TileCoordinate): Boolean = !blocked(tile.y * size.width + tile.x)
+      val from = TileCoordinate(x = random.nextInt(size.width), y = random.nextInt(size.height))
+      val to = TileCoordinate(x = random.nextInt(size.width), y = random.nextInt(size.height))
+      val oracle = Oracle(size = size, passable = passable, to = to)
+      val found = Routes.line(from = from, to = to, routing = Routing.Pathfind, size = size)(passable)
+
+      withClue(s"[${size.width} x ${size.height}] round [$round] from [${from.x}, ${from.y}] to [${to.x}, ${to.y}]: ") {
         found.map(_.size) shouldBe oracle.distance(from).map(_ + 1)
         found.foreach { route =>
-          routed += 1
           (route.head, route.last) shouldBe (from, to)
           route.forall(passable) shouldBe true
           route.lazyZip(route.tail).foreach { (tile, next) =>
             Some(next) shouldBe RoutesSpec.Order
               .map(step => (tile.x + step._1, tile.y + step._2))
-              .filter((x, y) => x >= 0 && x < mapSize.width && y >= 0 && y < mapSize.height)
+              .filter((x, y) => x >= 0 && x < size.width && y >= 0 && y < size.height)
               .map((x, y) => TileCoordinate(x = x, y = y))
               .find(candidate => oracle.distance(candidate) == oracle.distance(tile).map(_ - 1))
           }
         }
-        Routes.line(from = from, to = to, routing = Routing.Pathfind, size = mapSize)(passable) shouldBe found
+        Routes.line(from = from, to = to, routing = Routing.Pathfind, size = size)(passable) shouldBe found
       }
+      found
     }
-    routed should be > 100
-  }
 
   private def straight(from: (Int, Int), to: (Int, Int)): Vector[TileCoordinate] =
     line(from = from, to = to, routing = Routing.Straight)
@@ -126,9 +131,9 @@ object RoutesSpec {
   def tiles(positions: (Int, Int)*): Vector[TileCoordinate] =
     positions.toVector.map((x, y) => TileCoordinate(x = x, y = y))
 
-  final class Oracle(passable: TileCoordinate => Boolean, to: TileCoordinate) {
+  final class Oracle(size: MapSize, passable: TileCoordinate => Boolean, to: TileCoordinate) {
     private val all: Vector[TileCoordinate] =
-      (0 until mapSize.height).toVector.flatMap(y => (0 until mapSize.width).map(x => TileCoordinate(x = x, y = y)))
+      (0 until size.height).toVector.flatMap(y => (0 until size.width).map(x => TileCoordinate(x = x, y = y)))
 
     private val distances: Map[TileCoordinate, Int] = {
       var known = if (passable(to)) Map(to -> 0) else Map.empty[TileCoordinate, Int]
@@ -138,7 +143,7 @@ object RoutesSpec {
           Order
             .map((dx, dy) => (tile.x + dx, tile.y + dy))
             .collect {
-              case (x, y) if x >= 0 && x < mapSize.width && y >= 0 && y < mapSize.height => TileCoordinate(x = x, y = y)
+              case (x, y) if x >= 0 && x < size.width && y >= 0 && y < size.height => TileCoordinate(x = x, y = y)
             }
             .flatMap(current.get)
             .minOption

@@ -209,11 +209,10 @@ final class GridGraph(size: MapSize, layer: Int, tiles: MovementTiles, registry:
     ).flatten
   }
 
-  private def offset(tile: TileCoordinate, direction: Int): Option[TileCoordinate] = {
-    val x = tile.x + GridGraph.ColumnSteps(direction)
-    val y = tile.y + GridGraph.RowSteps(direction)
-    Option.when(x >= 0 && x < size.width && y >= 0 && y < size.height)(TileCoordinate(x = x, y = y))
-  }
+  private def offset(tile: TileCoordinate, direction: Int): Option[TileCoordinate] =
+    Option.when(GridGraph.isInside(size = size, tile = tile, direction = direction))(
+      GridGraph.stepTo(tile = tile, direction = direction)
+    )
 }
 
 object GridGraph {
@@ -225,6 +224,15 @@ object GridGraph {
   private val Sides: Vector[Int] = Directions.filter(_ % 2 == 0)
   private val ColumnSteps: Vector[Int] = Vector(0, 1, 1, 1, 0, -1, -1, -1)
   private val RowSteps: Vector[Int] = Vector(-1, -1, 0, 1, 1, 1, 0, -1)
+
+  private[movement] def stepTo(tile: TileCoordinate, direction: Int): TileCoordinate =
+    TileCoordinate(x = tile.x + ColumnSteps(direction), y = tile.y + RowSteps(direction))
+
+  private def isInside(size: MapSize, tile: TileCoordinate, direction: Int): Boolean = {
+    val x = tile.x + ColumnSteps(direction)
+    val y = tile.y + RowSteps(direction)
+    x >= 0 && x < size.width && y >= 0 && y < size.height
+  }
 
   final case class Step(direction: Int, to: TileCoordinate, cost: Int)
 

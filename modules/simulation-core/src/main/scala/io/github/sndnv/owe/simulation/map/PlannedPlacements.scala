@@ -1,5 +1,7 @@
 package io.github.sndnv.owe.simulation.map
 
+import io.github.sndnv.owe.api.map.TileCoordinate
+import io.github.sndnv.owe.api.map.TileOffset
 import io.github.sndnv.owe.api.placement.Candidate
 
 import scala.collection.immutable.SortedSet
@@ -38,10 +40,9 @@ object PlannedPlacements {
 
   def positionsOf(candidate: Candidate): Vector[(Int, Int)] =
     candidate.entityType.placement.toVector.flatMap { placement =>
-      placement
-        .oriented(candidate.variant, candidate.orientation)
-        .footprint
-        .offsets
-        .map(offset => (candidate.origin.x + offset.dx, candidate.origin.y + offset.dy))
+      positionsAt(candidate.origin, placement.oriented(candidate.variant, candidate.orientation).footprint.offsets)
     }
+
+  def positionsAt(origin: TileCoordinate, offsets: Vector[TileOffset]): Vector[(Int, Int)] =
+    offsets.map(offset => (origin.x + offset.dx, origin.y + offset.dy))
 }

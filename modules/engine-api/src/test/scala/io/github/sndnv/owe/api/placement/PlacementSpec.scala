@@ -7,6 +7,7 @@ import io.github.sndnv.owe.api.map.Footprint
 import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.Orientation
 import io.github.sndnv.owe.api.map.Orientation.Rotated0
+import io.github.sndnv.owe.api.map.Orientation.Rotated180
 import io.github.sndnv.owe.api.map.Orientation.Rotated90
 import io.github.sndnv.owe.api.map.TileOffset
 import org.scalatest.flatspec.AnyFlatSpec
@@ -64,6 +65,30 @@ class PlacementSpec extends AnyFlatSpec with Matchers {
     placement.oriented(variant = 0, Rotated0) shouldBe shape
     placement.oriented(variant = 1, Rotated90) shouldBe square
     placement.oriented(variant = 1, Rotated0) shouldBe squareReplacement
+  }
+
+  it should "derive each oriented variant once" in {
+    val placement = Placement(
+      variants = Vector(shape, square),
+      orientations = Orientation.values.toVector,
+      overrides = Vector(Placement.Override(orientation = Rotated90, variant = 0, oriented = replacement))
+    )
+
+    Orientation.values.foreach { orientation =>
+      Vector(0, 1).foreach { variant =>
+        val first = placement.oriented(variant = variant, orientation)
+        placement.oriented(variant = variant, orientation) should be theSameInstanceAs first
+      }
+    }
+    placement.oriented(variant = 0, Rotated90) should be theSameInstanceAs replacement
+  }
+
+  it should "derive only the orientations it allows" in {
+    val far = Placement.Variant(Footprint.rectangle(width = 2, height = 1), access = Vector(TileOffset(-4095, 0)))
+    val placement = Placement(Vector(far))
+
+    placement.oriented(variant = 0, Rotated0) shouldBe far
+    an[IllegalArgumentException] should be thrownBy placement.oriented(variant = 0, Rotated180)
   }
 
   it should "reject overrides that change the oriented bounds of their variants" in {

@@ -52,6 +52,53 @@ class FlowFieldSpec extends AnyFlatSpec with Matchers {
     Vector(0, 1, 2).map(field.dependsOn) shouldBe Vector(true, true, false)
   }
 
+  it should "compute each tile's direction once while the area of its chunk lives" in {
+    val fixture = Fixture(MapSize(width = 32, height = 16))
+    val field = fieldOf(fixture = fixture, layer = OnLand, profile = Walker, goal = tile(29, 8))
+
+    field.computed shouldBe 0
+    field.next(tile(20, 8)) shouldBe FlowField.Next.Toward(tile(21, 8))
+    field.next(tile(20, 8)) shouldBe FlowField.Next.Toward(tile(21, 8))
+    field.next(tile(29, 8)) shouldBe FlowField.Next.Arrived
+    field.computed shouldBe 1
+    field.next(tile(2, 8)) shouldBe FlowField.Next.Toward(tile(3, 8))
+    field.next(tile(20, 8)) shouldBe FlowField.Next.Toward(tile(21, 8))
+    field.computed shouldBe 2
+    field.next(tile(16, 15)) shouldBe FlowField.Next.Toward(tile(17, 14))
+    field.chunks shouldBe Vector(0 -> 8396L, 1 -> 8396L)
+    field.next(tile(20, 8)) shouldBe FlowField.Next.Toward(tile(21, 8))
+    field.next(tile(2, 8)) shouldBe FlowField.Next.Toward(tile(3, 8))
+    field.computed shouldBe 4
+  }
+
+  it should "answer lookups from tiles that cannot reach the goal without exploring the rest of the map" in {
+    val fixture = Fixture(MapSize(width = 64, height = 32))
+    def enclose(left: Int, top: Int, right: Int, bottom: Int): Unit =
+      for {
+        y <- top to bottom
+        x <- left to right
+        if x == left || x == right || y == top || y == bottom
+      } fixture.paint(layer = OnLand, at = tile(x, y), value = 3)
+    enclose(left = 2, top = 2, right = 6, bottom = 6)
+    enclose(left = 12, top = 18, right = 20, bottom = 24)
+    val field = fieldOf(fixture = fixture, layer = OnLand, profile = Walker, goal = tile(60, 16))
+
+    field.next(tile(4, 4)) shouldBe FlowField.Next.Unreachable
+    field.reached shouldBe 0
+    (0 until 8).map(field.dependsOn) shouldBe Vector(true, true, false, false, true, false, false, false)
+    field.next(tile(14, 21)) shouldBe FlowField.Next.Unreachable
+    field.reached shouldBe 2
+    field.next(tile(18, 20)) shouldBe FlowField.Next.Unreachable
+    field.next(tile(40, 16)) shouldBe FlowField.Next.Toward(tile(41, 16))
+    val explored = field.reached
+    field.next(tile(4, 4)) shouldBe FlowField.Next.Unreachable
+    field.next(tile(14, 21)) shouldBe FlowField.Next.Unreachable
+    field.next(tile(18, 20)) shouldBe FlowField.Next.Unreachable
+    field.reached shouldBe explored
+    field.next(tile(10, 30)) shouldBe FlowField.Next.Toward(tile(11, 29))
+    walk(field = field, from = tile(10, 30)).last shouldBe tile(60, 16)
+  }
+
   it should "find nothing for enclosed goals, unenterable goals and goals across other layers" in {
     val enclosed = Fixture(MapSize(width = 16, height = 16))
     for {

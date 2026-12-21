@@ -42,6 +42,12 @@ object FlowFields {
   final case class Key(layer: Int, profile: Int, goal: TileCoordinate)
 
   object Key {
-    given Ordering[Key] = Ordering.by(key => (key.layer, key.profile, key.goal))
+    given Ordering[Key] = (first: Key, second: Key) => {
+      val byLayer = Integer.compare(first.layer, second.layer)
+      val byProfile = Integer.compare(first.profile, second.profile)
+      if (byLayer != 0) byLayer
+      else if (byProfile != 0) byProfile
+      else Integer.compare(first.goal.value, second.goal.value)
+    }
   }
 }

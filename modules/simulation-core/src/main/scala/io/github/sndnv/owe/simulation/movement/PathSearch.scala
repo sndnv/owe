@@ -92,24 +92,21 @@ final class PathSearch(size: MapSize, registry: MovementRegistry, tiles: Movemen
         graphs.get(layer).filter(_ => tiles.classAt(layer, tile) != 0).foreach { graph =>
           graph.directionsFrom(tile).foreach { direction =>
             val stretch = graph.stretch(tile, direction)
-            val walked = (tile +: stretch)
-              .zip(stretch)
-              .takeWhile((previous, current) => tiles.canStep(layer = layer, costs = costs(layer), from = previous, to = current))
-              .map(_._2)
-            walked
-              .zip(
-                walked
-                  .scanLeft(cost) { (total, current) =>
-                    total + Movement.Straight * tiles.weightAt(layer = layer, costs = costs(layer), tile = current)
-                  }
-                  .tail
-              )
-              .zipWithIndex
-              .foreach { case ((current, total), index) =>
-                if (index == stretch.size - 1 || goals.contains(stateOf(layer, current))) {
-                  push(step = PathSearch.Step(layer = layer, tile = current), cost = total, parent = entry, direction = direction)
-                }
+            var previous = tile
+            var total = cost
+            var index = 0
+            while (
+              index < stretch.size &&
+              tiles.canStep(layer = layer, costs = costs(layer), from = previous, to = stretch(index))
+            ) {
+              val current = stretch(index)
+              total += Movement.Straight * tiles.weightAt(layer = layer, costs = costs(layer), tile = current)
+              if (index == stretch.size - 1 || goals.contains(stateOf(layer, current))) {
+                push(step = PathSearch.Step(layer = layer, tile = current), cost = total, parent = entry, direction = direction)
               }
+              previous = current
+              index += 1
+            }
           }
         }
         grids.get(layer).foreach { grid =>

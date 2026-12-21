@@ -10,6 +10,7 @@ import io.github.sndnv.owe.simulation.SimulationState
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import scala.collection.immutable.SortedSet
 import scala.collection.mutable
 
 class MovementTableSpec extends AnyFlatSpec with Matchers {
@@ -187,8 +188,8 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
     table.serve(budget = 1)(entry => (routed(entry), 1)): Unit
     table.advance(entry => moved(entry.copy(step = 1, progress = 7))): Unit
 
-    table.locatedAt(Set(1)) shouldBe Vector(walker(1), walker(3))
-    table.locatedAt(Set(0, 1)) shouldBe Vector(0, 1, 2, 3).map(walker)
+    table.locatedAt(SortedSet(1)) shouldBe Vector(walker(1), walker(3))
+    table.locatedAt(SortedSet(0, 1)) shouldBe Vector(0, 1, 2, 3).map(walker)
     Vector(0, 1, 2).map(walker).foreach(table.lose)
     table.state.map(entry => (entry.status, entry.goal, entry.path, entry.step, entry.progress)) shouldBe Vector(
       (MovementStatus.RoadLost, None, Vector.empty, 0, 0),
@@ -197,6 +198,44 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
       (MovementStatus.Waiting, Some(goal(3)), Vector.empty, 0, 0)
     )
     table.queued shouldBe Vector(walker(3))
+  }
+
+  it should "list and find walkers in walker order, whatever their generations" in {
+    val table = emptyTable()
+    table.locate(entity = EntityId(index = 3, generation = 0), location = 1)
+    table.locate(entity = EntityId(index = 1, generation = 7), location = 6)
+    table.locate(entity = EntityId(index = 2, generation = 2), location = 2)
+    table.remove(EntityId(index = 3, generation = 0))
+    table.locate(entity = EntityId(index = 3, generation = 1), location = 11)
+    table.locate(entity = EntityId(index = 0, generation = 4), location = 7)
+    table.remove(EntityId(index = 1, generation = 6))
+    val expected = Vector(
+      EntityId(index = 0, generation = 4),
+      EntityId(index = 1, generation = 7),
+      EntityId(index = 2, generation = 2),
+      EntityId(index = 3, generation = 1)
+    )
+
+    table.state.map(_.entity) shouldBe expected
+    table.locatedAt(SortedSet(1, 2, 6, 7, 11)) shouldBe expected
+    table.contains(EntityId(index = 3, generation = 0)) shouldBe false
+    table.contains(EntityId(index = 3, generation = 1)) shouldBe true
+    table.contains(EntityId(index = 4, generation = 0)) shouldBe false
+    table.contains(EntityId.Empty) shouldBe false
+    table.entryOf(EntityId(index = 3, generation = 1)).location shouldBe 11
+    an[IllegalArgumentException] should be thrownBy table.entryOf(EntityId(index = 3, generation = 0))
+    an[IllegalArgumentException] should be thrownBy table.entryOf(EntityId.Empty)
+  }
+
+  it should "reject a walker in the slot of another walker" in {
+    val table = emptyTable()
+    table.locate(entity = EntityId(index = 3, generation = 0), location = 1)
+
+    an[IllegalArgumentException] should be thrownBy table.locate(entity = EntityId(index = 3, generation = 1), location = 2)
+    an[IllegalArgumentException] should be thrownBy table.restore(
+      Vector(entry(index = 3, location = 4, path = Vector(4, 5)).copy(entity = EntityId(index = 3, generation = 2)))
+    )
+    table.state.map(entry => (entry.entity, entry.location)) shouldBe Vector((EntityId(index = 3, generation = 0), 1))
   }
 
   it should "remove walkers together with their queued requests" in {
@@ -357,12 +396,54 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
     restored.chunked shouldBe table.chunked
   }
 
+  it should "count the flow-field keys of waiting and moving walkers, deriving a key only when a walker's goal, sharing or following changes" in {
+    val derived = mutable.ArrayBuffer.empty[Int]
+    val table = MovementTable(
+      chunks = 4,
+      chunkOf = location => location / 5,
+      fieldKeyOf = found => {
+        derived += found.entity.index
+        found.goal.collect { case Goal.ToTile(_, tile) if found.shared => FlowFields.Key(layer = 0, profile = 0, goal = tile) }
+      }
+    )
+    def key(x: Int): FlowFields.Key = FlowFields.Key(layer = 0, profile = 0, goal = TileCoordinate(x = x, y = 0))
+    def request(index: Int, x: Int, shared: Boolean): Unit =
+      table.request(entity = walker(index), goal = goal(x), priority = 0, shared = shared, tick = Tick(1L))
+    (0 until 4).foreach(index => table.locate(entity = walker(index), location = index))
+
+    request(index = 0, x = 7, shared = true)
+    request(index = 1, x = 7, shared = true)
+    request(index = 2, x = 8, shared = true)
+    request(index = 3, x = 9, shared = false)
+    table.fieldKeys shouldBe Vector(key(7), key(8))
+
+    table.serve(budget = 4) { found =>
+      (if (found.entity == walker(1)) found.copy(status = MovementStatus.Arrived) else routed(found), 1)
+    } shouldBe (0 until 4).map(walker)
+    table.fieldKeys shouldBe Vector(key(7), key(8))
+    val after = Vector(MovementStatus.Waiting, MovementStatus.Arrived, MovementStatus.Arrived, MovementStatus.Moving)
+    table.advance(found => moved(found.copy(status = after(found.entity.index)))).size shouldBe 3
+    table.fieldKeys shouldBe Vector(key(7))
+    derived.toVector shouldBe Vector(0, 1, 2, 3)
+
+    request(index = 0, x = 9, shared = true)
+    table.fieldKeys shouldBe Vector(key(9))
+    val stored = table.entryOf(walker(0))
+    table.remove(walker(0))
+    table.fieldKeys shouldBe Vector.empty
+    table.restore(Vector(stored))
+    table.fieldKeys shouldBe Vector(key(9))
+    table.restore(Vector(stored.copy(shared = false)))
+    table.fieldKeys shouldBe Vector.empty
+    derived.toVector shouldBe Vector(0, 1, 2, 3, 0, 0, 0)
+  }
+
   private def routed(entry: SimulationState.MovementEntry): SimulationState.MovementEntry =
     entry.copy(status = MovementStatus.Moving, path = Vector(entry.location, entry.location + 1, entry.location + 2))
 }
 
 object MovementTableSpec {
-  def emptyTable(): MovementTable = MovementTable(chunks = 4, chunkOf = location => location / 5)
+  def emptyTable(): MovementTable = MovementTable(chunks = 4, chunkOf = location => location / 5, fieldKeyOf = _ => None)
 
   def walker(index: Int): EntityId = EntityId(index = index, generation = 0)
 

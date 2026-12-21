@@ -94,6 +94,32 @@ class SimulationNetworkSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  it should "renumber the members of a network that a batch edit touches without relabelling it" in {
+    val module = Streets()
+    val roads = Vector((0, 0)) ++ (6 to 20).map(x => (x, 0)) ++ (1 to 4).map(y => (20, y)) ++ (3 to 19).map(x => (x, 4))
+    val simulation = create(
+      module = module,
+      content = MapContent
+        .flat(mapSize)
+        .copy(structures =
+          roads.map((x, y) => SimulationNetworkSpec.structure(entityType = module.Road.name, x = x, y = y)) :+
+            SimulationNetworkSpec.structure(entityType = module.House.name, x = 15, y = 1)
+        )
+    )
+    val house = simulation.inspect(SpaceId(0))(_.occupant(TileCoordinate(x = 15, y = 1)))
+
+    simulation.step()
+    verify(simulation = simulation, module = module)(house) shouldBe (NetworkId(2), 5)
+    submit(simulation, CoreAction.Demolish(TileRectangle(origin = TileCoordinate(x = 0, y = 0), width = 4, height = 5))) shouldBe
+      Outcome.Accepted
+    verify(simulation = simulation, module = module)(house) shouldBe (NetworkId(1), 5)
+    simulation.step()
+    simulation.inspect(SpaceId(0)) { view =>
+      view.get(module.House.lastRun, house) shouldBe 1L
+      view.get(module.House.network, house) shouldBe 1
+    }
+  }
+
   it should "check attachments against current classes, planned placements and the candidate's own surfaces" in {
     val module = Streets()
     val simulation = create(module)

@@ -6,6 +6,7 @@ import org.scalatest.matchers.should.Matchers
 
 class FlowFieldsSpec extends AnyFlatSpec with Matchers {
   import GridSearchSpec.Boat
+  import GridSearchSpec.Carter
   import GridSearchSpec.Fixture
   import GridSearchSpec.OnLand
   import GridSearchSpec.OnWater
@@ -35,6 +36,17 @@ class FlowFieldsSpec extends AnyFlatSpec with Matchers {
     fields.invalidate(layers = Vector(OnLand), chunk = 4)
     fields.cached shouldBe Vector.empty
     fields.fieldOf(near) should not be theSameInstanceAs(first)
+  }
+
+  they should "order their keys by layer, then profile, then goal" in {
+    val keys = for {
+      layer <- Vector(OnWater, OnLand)
+      profile <- Vector(Carter, Boat, Walker)
+      goal <- Vector(tile(3, 1), tile(0, 2), tile(5, 0))
+    } yield FlowFields.Key(layer = layer, profile = profile, goal = goal)
+
+    keys.sorted shouldBe keys.sortBy(key => (key.layer, key.profile, key.goal))
+    keys.map(key => Ordering[FlowFields.Key].compare(key, key.copy())).distinct shouldBe Vector(0)
   }
 
   they should "keep only the fields in use and forget every field when cleared" in {

@@ -18,6 +18,7 @@ import io.github.sndnv.owe.simulation.store.EntityTypeRegistry
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import scala.collection.mutable
 import scala.util.Random
 
 class NetworkGraphSpec extends AnyFlatSpec with Matchers {
@@ -179,27 +180,58 @@ class NetworkGraphSpec extends AnyFlatSpec with Matchers {
       "r....r",
       "......",
       "..rr.."
-    ) shouldBe NetworkGraph.Change(removed = Vector.empty, shifted = Vector.empty)
+    ) shouldBe NetworkGraph.Change(touched = Vector.empty, shifted = Vector.empty, relabelled = Vector.empty)
     fixture.networksOf(tile(0, 1), tile(5, 1), tile(3, 3)) shouldBe Vector(1, 2, 3)
 
-    fixture.set(tile(4, 0), 'r') shouldBe NetworkGraph.Change(removed = Vector(b), shifted = Vector.empty)
+    fixture.set(tile(4, 0), 'r') shouldBe NetworkGraph.Change(touched = Vector(b), shifted = Vector.empty, relabelled = Vector(b))
     fixture.networksOf(tile(0, 1), tile(5, 1), tile(3, 3)) shouldBe Vector(1, 2, 3)
 
-    fixture.set(tile(2, 1), 'r') shouldBe NetworkGraph.Change(removed = Vector.empty, shifted = Vector(c))
+    fixture
+      .set(tile(2, 1), 'r') shouldBe NetworkGraph.Change(touched = Vector.empty, shifted = Vector(c), relabelled = Vector.empty)
     fixture.networksOf(tile(0, 1), tile(5, 1), tile(2, 1), tile(3, 3)) shouldBe Vector(1, 2, 3, 4)
 
-    fixture.set(tile(1, 1), 'g') shouldBe NetworkGraph.Change(removed = Vector(a, tile(2, 1).value), shifted = Vector(c))
+    fixture.set(tile(1, 1), 'g') shouldBe NetworkGraph.Change(
+      touched = Vector(a, tile(2, 1).value),
+      shifted = Vector(c),
+      relabelled = Vector(tile(2, 1).value)
+    )
     fixture.networksOf(tile(0, 1), tile(5, 1), tile(2, 1), tile(3, 3)) shouldBe Vector(1, 2, 1, 3)
 
-    fixture.set(tile(1, 1), '.') shouldBe NetworkGraph.Change(removed = Vector(a), shifted = Vector(c))
+    fixture.set(tile(1, 1), '.') shouldBe NetworkGraph.Change(touched = Vector(a), shifted = Vector(c), relabelled = Vector(a))
     fixture.networksOf(tile(0, 1), tile(5, 1), tile(2, 1), tile(3, 3)) shouldBe Vector(1, 2, 3, 4)
 
-    fixture.set(tile(1, 1), 'r') shouldBe NetworkGraph.Change(removed = Vector(a, tile(2, 1).value), shifted = Vector(c))
-    fixture.set(tile(4, 0), '.') shouldBe NetworkGraph.Change(removed = Vector(tile(4, 0).value), shifted = Vector.empty)
+    fixture.set(tile(1, 1), 'r') shouldBe NetworkGraph.Change(
+      touched = Vector(a, tile(2, 1).value),
+      shifted = Vector(c),
+      relabelled = Vector(tile(2, 1).value)
+    )
+    fixture.set(tile(4, 0), '.') shouldBe NetworkGraph.Change(
+      touched = Vector(tile(4, 0).value),
+      shifted = Vector.empty,
+      relabelled = Vector(tile(4, 0).value)
+    )
     fixture.graph.rankOf(b) shouldBe 2
     fixture.graph.rankOf(tile(9, 9).value) shouldBe 0
     fixture.graph.rankOf(tile(1, 0).value) shouldBe 0
     fixture.graph.rankOf(NetworkGraph.Unlabelled) shouldBe 0
+  }
+
+  it should "report a touched network that keeps its first tile but changes its number as shifted" in {
+    val fixture = Fixture()
+    val a = tile(0, 0).value
+    val b = tile(2, 2).value
+
+    fixture.draw(
+      "r.....",
+      "......",
+      "..rrrr"
+    ): Unit
+    fixture.networksOf(tile(0, 0), tile(2, 2)) shouldBe Vector(1, 2)
+
+    fixture.graph.rebuild(
+      Vector(tile(0, 0), tile(5, 2)).flatMap(at => fixture.paint(at, '.'))
+    ) shouldBe NetworkGraph.Change(touched = Vector(a, b), shifted = Vector(b), relabelled = Vector(a))
+    fixture.networksOf(tile(0, 0), tile(2, 2)) shouldBe Vector(0, 1)
   }
 
   it should "match a brute-force build after every change" in {
@@ -207,10 +239,14 @@ class NetworkGraphSpec extends AnyFlatSpec with Matchers {
     val random = Random(7L)
     val symbols = Vector('.', '.', 'r', 'r', 'r', 'r', 'g', 's', 'l')
     var renumbered = 0
+    var split = 0
+    var merged = 0
+    var firstChanged = 0
 
     (0 until 400).foreach { step =>
       val before = MapContent.rowMajor(mapSize).map(found => (fixture.graph.networkAt(found), fixture.graph.keyAt(found)))
-      val changed = Vector.fill(1 + random.nextInt(4))(tile(random.nextInt(12), random.nextInt(8))).distinct.flatMap { found =>
+      val count = if (step % 10 == 9) 1 + random.nextInt(24) else 1 + random.nextInt(4)
+      val changed = Vector.fill(count)(tile(random.nextInt(12), random.nextInt(8))).distinct.flatMap { found =>
         fixture.paint(found, symbols(random.nextInt(symbols.size)))
       }
       val change = fixture.graph.rebuild(changed)
@@ -220,31 +256,153 @@ class NetworkGraphSpec extends AnyFlatSpec with Matchers {
         classOf = fixture.tiles.classAt(0, _),
         passageAt = fixture.tiles.hasPassage(0, _)
       )
+      val fresh = NetworkGraph(size = mapSize, layer = 0, tiles = fixture.tiles)
+      fresh.rebuild(MapContent.rowMajor(mapSize)): Unit
+      val unchanged = before.zip(after).zip(MapContent.rowMajor(mapSize)).collect {
+        case (((network, key), current), found) if network != 0 && !changed.contains(found) => (key, current)
+      }
+      val keys = MapContent.rowMajor(mapSize).map(fixture.graph.keyAt)
+      val moved = before.zip(keys).zip(MapContent.rowMajor(mapSize)).collect {
+        case (((network, key), current), found) if network != 0 && !changed.contains(found) && key != current => key
+      }
 
       withClue(s"step [$step]: ") {
         fixture.graph.junctions shouldBe expected.junctions
         after shouldBe expected.networks
+        fresh.junctions shouldBe fixture.graph.junctions
+        fresh.networks shouldBe fixture.graph.networks
+        MapContent.rowMajor(mapSize).map(fresh.keyAt) shouldBe keys
         before.zip(after).zip(MapContent.rowMajor(mapSize)).filter { case (((network, key), current), found) =>
           network != 0 && current != 0 && network != current && !changed.contains(found) &&
-          !(change.removed ++ change.shifted).contains(key)
+          !(change.relabelled ++ change.shifted).contains(key)
         } shouldBe Vector.empty
         change.shifted.foreach { key =>
           val members = before.zip(after).filter(_._1._2 == key)
           members.exists((earlier, current) => earlier._1 != current) shouldBe true
         }
-        change.removed.forall(key => before.exists(_._2 == key)) shouldBe true
+        change.touched.forall(key => before.exists(_._2 == key)) shouldBe true
+        change.relabelled shouldBe change.touched.filter(key => moved.contains(key) || !keys.contains(key))
       }
       renumbered += change.shifted.size
-      if (step % 50 == 49) {
-        val fresh = NetworkGraph(size = mapSize, layer = 0, tiles = fixture.tiles)
-        fresh.rebuild(MapContent.rowMajor(mapSize))
-        fresh.junctions shouldBe fixture.graph.junctions
-        fresh.networks shouldBe fixture.graph.networks: Unit
-      }
+      split += unchanged.map(_._1).distinct.count(key => unchanged.filter(_._1 == key).map(_._2).distinct.size > 1)
+      merged += unchanged.map(_._2).distinct.count(network => unchanged.filter(_._2 == network).map(_._1).distinct.size > 1)
+      firstChanged += change.touched.count(key => changed.contains(TileCoordinate.fromValue(key)))
     }
 
     renumbered should be > 10
+    split should be > 10
+    merged should be > 10
+    firstChanged should be > 10
     fixture.graph.junctions.size should be > 10
+  }
+
+  it should "keep a loop's only node on its first tile while the loop gains and loses junctions" in {
+    val fixture = Fixture()
+    fixture.draw(
+      "......",
+      ".rrr..",
+      ".r.r..",
+      ".rrr.."
+    ): Unit
+    val changes = Vector(
+      tile(4, 2) -> 'r',
+      tile(4, 2) -> '.',
+      tile(2, 1) -> '.',
+      tile(2, 1) -> 'r',
+      tile(1, 1) -> '.',
+      tile(1, 1) -> 'r',
+      tile(2, 2) -> 'r',
+      tile(2, 2) -> '.',
+      tile(3, 3) -> 'g',
+      tile(3, 3) -> 'r',
+      tile(2, 3) -> 's',
+      tile(2, 3) -> 'r'
+    )
+
+    val nodes = changes.map { (at, symbol) =>
+      fixture.set(at, symbol): Unit
+      val expected = NetworkOracle.of(
+        size = mapSize,
+        classOf = fixture.tiles.classAt(0, _),
+        passageAt = fixture.tiles.hasPassage(0, _)
+      )
+      withClue(s"after [${at.x}, ${at.y}] became [$symbol]: ") {
+        fixture.graph.junctions shouldBe expected.junctions
+        fixture.graph.networks shouldBe expected.networks
+      }
+      fixture.graph.junctions.map(_._1)
+    }
+
+    nodes.count(_ == Vector(tile(1, 1))) shouldBe 6
+  }
+
+  it should "look only at the tiles around a change on a large network" in {
+    val size = MapSize(width = 64, height = 64)
+    val fixture = Fixture(size)
+    val lattice = MapContent.rowMajor(size).filter(found => found.x % 8 == 0 || found.y % 8 == 0)
+    fixture.graph.rebuild(lattice.flatMap(fixture.paint(_, 'r'))): Unit
+    def edit(at: TileCoordinate, symbol: Char): NetworkGraph.Change = {
+      val change = fixture.set(at, symbol)
+      val expected =
+        NetworkOracle.of(size = size, classOf = fixture.tiles.classAt(0, _), passageAt = fixture.tiles.hasPassage(0, _))
+      withClue(s"after [${at.x}, ${at.y}] became [$symbol]: ") {
+        fixture.graph.visited should be < lattice.size / 4
+        fixture.graph.junctions shouldBe expected.junctions
+        fixture.graph.networks shouldBe expected.networks
+      }
+      change
+    }
+    val unchanged = NetworkGraph.Change(touched = Vector(0), shifted = Vector.empty, relabelled = Vector.empty)
+
+    edit(tile(36, 40), '.') shouldBe unchanged
+    edit(tile(36, 40), 'r') shouldBe unchanged
+    edit(tile(4, 0), '.') shouldBe unchanged
+    edit(tile(4, 0), 'r') shouldBe unchanged
+    edit(tile(36, 41), 'r') shouldBe unchanged
+    edit(tile(36, 42), 'r') shouldBe unchanged
+    edit(tile(36, 41), '.') shouldBe NetworkGraph.Change(touched = Vector(0), shifted = Vector.empty, relabelled = Vector(0))
+  }
+
+  it should "walk every stretch like a brute-force walk after every change" in {
+    val fixture = Fixture()
+    val random = Random(11L)
+    val symbols = Vector('.', '.', 'r', 'r', 'r', 'r', 'g', 's', 'l')
+    val offsets = Vector((0, -1), (1, 0), (0, 1), (-1, 0))
+    var walked = 0
+
+    (0 until 200).foreach { step =>
+      val changed = Vector.fill(1 + random.nextInt(4))(tile(random.nextInt(12), random.nextInt(8))).distinct.flatMap { found =>
+        fixture.paint(found, symbols(random.nextInt(symbols.size)))
+      }
+      fixture.graph.rebuild(changed): Unit
+      val network = MapContent.rowMajor(mapSize).filter(fixture.tiles.classAt(0, _) != 0)
+      val nodes = NetworkOracle
+        .of(size = mapSize, classOf = fixture.tiles.classAt(0, _), passageAt = fixture.tiles.hasPassage(0, _))
+        .junctions
+        .map(_._1)
+      def next(from: TileCoordinate, direction: Int): Option[TileCoordinate] = {
+        val (dx, dy) = offsets(direction)
+        val (x, y) = (from.x + dx, from.y + dy)
+        Option.when(x >= 0 && y >= 0 && x < mapSize.width && y < mapSize.height)(tile(x, y)).filter(network.contains)
+      }
+
+      network.foreach { origin =>
+        val directions = offsets.indices.toVector.filter(next(origin, _).isDefined)
+        withClue(s"step [$step], tile [${origin.x}, ${origin.y}]: ") {
+          fixture.graph.directionsFrom(origin) shouldBe directions
+          directions.foreach { direction =>
+            val path = mutable.ArrayBuffer(origin) ++ next(origin, direction)
+            while (path.last != origin && !nodes.contains(path.last)) {
+              path += offsets.indices.flatMap(next(path.last, _)).filterNot(_ == path(path.size - 2)).head
+            }
+            fixture.graph.stretch(origin, direction) shouldBe path.tail.toVector
+            walked += 1
+          }
+        }
+      }
+    }
+
+    walked should be > 2000
   }
 }
 
@@ -301,7 +459,7 @@ object NetworkGraphSpec {
   def link(direction: Int, to: TileCoordinate, arrival: Int, movementClass: Int, length: Int): NetworkGraph.Link =
     NetworkGraph.Link(direction = direction, to = to, arrival = arrival, movementClass = movementClass, length = length)
 
-  final class Fixture {
+  final class Fixture(size: MapSize = mapSize) {
     val registry: MovementRegistry = MovementRegistry(
       movementLayers = Seq(Street, Yard, Pier),
       costProfiles = Seq.empty,
@@ -310,8 +468,8 @@ object NetworkGraphSpec {
       registry = EntityTypeRegistry(Seq(Paving, Barrier, Steps, Landing))
     )
     val tiles: MovementTiles =
-      MovementTiles(mapStore = MapStore(MapContent.flat(mapSize), LayerRegistry(Seq.empty)), registry = registry)
-    val graph: NetworkGraph = NetworkGraph(size = mapSize, layer = 0, tiles = tiles)
+      MovementTiles(mapStore = MapStore(MapContent.flat(size), LayerRegistry(Seq.empty)), registry = registry)
+    val graph: NetworkGraph = NetworkGraph(size = size, layer = 0, tiles = tiles)
 
     def paint(at: TileCoordinate, symbol: Char): Option[TileCoordinate] = {
       val changed = symbol match {

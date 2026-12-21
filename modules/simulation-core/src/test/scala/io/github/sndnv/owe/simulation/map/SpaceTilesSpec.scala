@@ -733,6 +733,64 @@ class SpaceTilesSpec extends AnyFlatSpec with Matchers {
     fixture.tiles.movementState.map(_.entries.head.path) shouldBe Some(longer)
   }
 
+  it should "keep exactly the flow fields that waiting or moving walkers share, whatever happens to the walkers" in {
+    val fixture = Networked()
+    val random = Random(5L)
+    for {
+      x <- 1 to 12
+      y <- 2 to 7
+    } fixture.put(entityType = Lawn, x = x, y = y): Unit
+    fixture.tiles.refreshNetworks(): Unit
+    val goals = Vector((12, 2), (1, 7), (6, 4), (9, 6)).map { (x, y) =>
+      Goal.ToTile(layer = Ground.name, tile = TileCoordinate(x = x, y = y))
+    }
+    def keyOf(entry: SimulationState.MovementEntry): Option[FlowFields.Key] =
+      entry.goal.collect { case Goal.ToTile(_, tile) if entry.shared => FlowFields.Key(layer = 1, profile = 2, goal = tile) }
+    def entries: Vector[SimulationState.MovementEntry] =
+      fixture.tiles.movementState.toVector.flatMap(_.entries)
+    val walkers = mutable.ArrayBuffer.empty[EntityId]
+    var kept = 0
+    var dropped = 0
+
+    (1 to 150).foreach { tick =>
+      if (walkers.size < 10 && random.nextInt(3) == 0) {
+        walkers += fixture.rambler(x = 1 + random.nextInt(12), y = 2 + random.nextInt(6))
+      }
+      if (walkers.nonEmpty && random.nextInt(2) == 0) {
+        fixture.tiles.route(
+          walker = walkers(random.nextInt(walkers.size)),
+          goal = goals(random.nextInt(goals.size)),
+          priority = random.nextInt(2),
+          shared = random.nextInt(4) != 0,
+          tick = Tick(tick.toLong)
+        )
+      }
+      if (walkers.nonEmpty && random.nextInt(12) == 0) {
+        val removed = walkers.remove(random.nextInt(walkers.size))
+        fixture.tiles.removeWalker(removed)
+        fixture.store.despawn(removed)
+      }
+      if (random.nextInt(20) == 0) fixture.tiles.restoreMovement(fixture.tiles.movementState, Tick(tick.toLong))
+
+      val before = fixture.tiles.flowFieldKeys
+      val waiting = entries
+      val served = fixture.tiles.servePaths(budget = 1 + random.nextInt(4))
+      val used = entries
+        .filter(entry => entry.status == MovementStatus.Waiting || entry.status == MovementStatus.Moving)
+        .flatMap(keyOf)
+      val opened = (before ++ waiting.filter(entry => served.contains(entry.entity)).flatMap(keyOf)).distinct.sorted
+      withClue(s"tick [$tick]: ") {
+        fixture.tiles.flowFieldKeys shouldBe opened.filter(used.contains)
+      }
+      kept += opened.count(used.contains)
+      dropped += opened.count(key => !used.contains(key))
+      fixture.tiles.advance(Tick(tick.toLong)): Unit
+    }
+
+    kept should be > 50
+    dropped should be > 5
+  }
+
   it should "start roams on the network layer a walker stands on and judge roamers by what their roaming lets them walk" in {
     val fixture = Networked()
     Vector(2, 4, 9).foreach(x => fixture.put(entityType = Lane, x = x, y = 1): Unit)

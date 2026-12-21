@@ -80,7 +80,7 @@ class TransitBenchmark {
     System.gc()
     val runtime = Runtime.getRuntime
     println(s"  heap used after warm-up [${(runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)}] MB")
-    if (benchmark.getBenchmark.endsWith(".step")) {
+    if (benchmark.getBenchmark.endsWith(".step") || benchmark.getBenchmark.endsWith(".stepAfterEdit")) {
       val latency = PathingLatency(Seq(types.Priest, types.Buyer, types.Cart, types.Guard, types.Reveler))
       latency.start(simulation = simulation, space = space)
       (0 until 200).foreach { _ =>
@@ -102,7 +102,10 @@ class TransitBenchmark {
       to = TileCoordinate(x = map.size.width - 4, y = map.size.height - 2),
       routing = Routing.Pathfind
     )
-    println(s"  probes: pathfind [${describe(probePathfind())}], edit [${edit().mkString(", ")}]")
+    if (benchmark.getBenchmark.endsWith(".probePathfind")) println(s"  probes: pathfind [${describe(probePathfind())}]")
+    if (benchmark.getBenchmark.endsWith(".edit") || benchmark.getBenchmark.endsWith(".stepAfterEdit")) {
+      println(s"  probes: edit [${edit().mkString(", ")}]")
+    }
   }
 
   @TearDown(Level.Iteration)
@@ -114,6 +117,13 @@ class TransitBenchmark {
     simulation.step(stages)
     stages.ticked()
   }
+
+  @Benchmark
+  @BenchmarkMode(Array(Mode.SingleShotTime))
+  @Warmup(iterations = 0)
+  @Measurement(iterations = 20)
+  def stepAfterEdit(): Unit =
+    step()
 
   @Benchmark
   def edit(): Seq[Outcome] = {

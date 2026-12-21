@@ -76,7 +76,7 @@ final class SpaceTiles(
     FlowFields(size = size, registry = movement, tiles = movementTiles, gridOf = pathSearch.gridOf)
   private val motion: Motion = Motion(size = size, registry = movement, tiles = movementTiles, seed = seed)
   private val walkers: MovementTable =
-    MovementTable(chunks = size.chunkCount, chunkOf = step => size.chunkIndex(motion.tileAt(step)))
+    MovementTable(chunks = size.chunkCount, chunkOf = step => size.chunkIndex(motion.tileAt(step)), fieldKeyOf = fieldKeyOf)
   private val reclassified: mutable.TreeSet[Int] = mutable.TreeSet.empty
   private var moved: Long = 0L
   private var trails: SortedMap[EntityId, Vector[Int]] = SortedMap.empty
@@ -203,7 +203,7 @@ final class SpaceTiles(
   }
 
   def refreshWalkers(): Vector[EntityId] = {
-    val lost = walkers.locatedAt(reclassified).filter { walker =>
+    val lost = walkers.locatedAt(SortedSet.from(reclassified)).filter { walker =>
       val entry = walkers.entryOf(walker)
       val layer = motion.layerAt(entry.location)
       movementTiles.weightAt(
@@ -357,11 +357,7 @@ final class SpaceTiles(
           fieldKeyOf(entry).fold(searched(entry = entry, goal = goal))(key => followed(entry, flowFields.fieldOf(key)))
       }
     }
-    flowFields.retain(
-      walkers.state
-        .filter(entry => entry.status == MovementStatus.Waiting || entry.status == MovementStatus.Moving)
-        .flatMap(fieldKeyOf)
-    )
+    flowFields.retain(walkers.fieldKeys)
     served
   }
 

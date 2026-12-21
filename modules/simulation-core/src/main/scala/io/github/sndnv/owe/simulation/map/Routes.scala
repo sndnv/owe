@@ -4,7 +4,6 @@ import io.github.sndnv.owe.api.input.Routing
 import io.github.sndnv.owe.api.map.MapSize
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.simulation.movement.NetworkGraph
-import it.unimi.dsi.fastutil.ints.Int2IntRBTreeMap
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue
 
 object Routes {
@@ -22,9 +21,11 @@ object Routes {
         Some((horizontal ++ span(from.y, to.y).drop(1).map(y => TileCoordinate(x = to.x, y = y))).filter(size.bounds.contains))
       case Routing.Pathfind =>
         Option
-          .when(size.bounds.contains(to) && passable(to))(distances(from = from, to = to, size = size, passable = passable))
-          .filter(_.get(from.value) >= 0)
-          .map(found => Vector.iterate(from, found.get(from.value) + 1)(tile => closer(found = found, size = size, tile = tile)))
+          .when(size.bounds.contains(from) && size.bounds.contains(to) && passable(to))(
+            distances(from = from, to = to, size = size, passable = passable)
+          )
+          .filter(_.get(from) >= 0)
+          .map(found => Vector.iterate(from, found.get(from) + 1)(tile => closer(found = found, size = size, tile = tile)))
     }
   }
 
@@ -38,30 +39,53 @@ object Routes {
     to: TileCoordinate,
     size: MapSize,
     passable: TileCoordinate => Boolean
-  ): Int2IntRBTreeMap = {
-    val found = Int2IntRBTreeMap()
-    found.defaultReturnValue(Unknown)
-    found.put(to.value, 0): Unit
+  ): Routes.Distances = {
+    val found = Routes.Distances(size)
+    found.put(to, 0)
     val pending = IntArrayFIFOQueue()
     pending.enqueue(to.value)
-    while (!pending.isEmpty && found.get(from.value) == Unknown) {
+    while (!pending.isEmpty && found.get(from) == Unknown) {
       val current = TileCoordinate.fromValue(pending.dequeueInt())
-      neighbours(current, size).filter(next => found.get(next.value) == Unknown).foreach { next =>
-        if (passable(next)) {
-          found.put(next.value, found.get(current.value) + 1): Unit
-          pending.enqueue(next.value)
-        } else found.put(next.value, Blocked): Unit
+      val distance = found.get(current) + 1
+      Order.foreach { direction =>
+        if (NetworkGraph.isInside(size = size, tile = current, direction = direction)) {
+          val next = NetworkGraph.stepTo(tile = current, direction = direction)
+          if (found.get(next) == Unknown) {
+            if (passable(next)) {
+              found.put(next, distance)
+              pending.enqueue(next.value)
+            } else found.put(next, Blocked)
+          }
+        }
       }
     }
     found
   }
 
-  private def closer(found: Int2IntRBTreeMap, size: MapSize, tile: TileCoordinate): TileCoordinate =
-    neighbours(tile, size).filter(next => found.get(next.value) == found.get(tile.value) - 1).head
-
-  private def neighbours(tile: TileCoordinate, size: MapSize): Vector[TileCoordinate] =
-    Order.flatMap(direction => NetworkGraph.neighbourOf(size = size, tile = tile, direction = direction))
+  private def closer(found: Routes.Distances, size: MapSize, tile: TileCoordinate): TileCoordinate = {
+    val distance = found.get(tile) - 1
+    val toward = Order.filter { direction =>
+      NetworkGraph.isInside(size = size, tile = tile, direction = direction) &&
+      found.get(NetworkGraph.stepTo(tile = tile, direction = direction)) == distance
+    }.head
+    NetworkGraph.stepTo(tile = tile, direction = toward)
+  }
 
   private def span(from: Int, to: Int): Vector[Int] =
     (0 to Math.abs(to - from)).toVector.map(step => from + step * Integer.signum(to - from))
+
+  private final class Distances(size: MapSize) {
+    private val pages: Array[Array[Int]] = Array.fill(size.chunkCount)(Array.emptyIntArray)
+
+    def get(tile: TileCoordinate): Int = {
+      val page = pages(size.chunkIndex(tile))
+      if (page.length == 0) Unknown else page(tile.indexInChunk) - 1
+    }
+
+    def put(tile: TileCoordinate, distance: Int): Unit = {
+      val chunk = size.chunkIndex(tile)
+      if (pages(chunk).length == 0) pages(chunk) = new Array[Int](MapStore.ChunkTiles)
+      pages(chunk)(tile.indexInChunk) = distance + 1
+    }
+  }
 }

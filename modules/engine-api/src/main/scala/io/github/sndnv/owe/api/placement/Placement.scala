@@ -58,21 +58,32 @@ final case class Placement(
     s"Placement overrides must keep the oriented bounds of their variants but [${overrides.mkString(", ")}] provided"
   )
 
+  private val orientedVariants: Vector[Vector[Option[Placement.Variant]]] =
+    variants.indices.toVector.map { variant =>
+      Orientation.values.toVector.map { orientation =>
+        Option.when(orientations.contains(orientation)) {
+          overrides.find(item => item.orientation == orientation && item.variant == variant) match {
+            case Some(item) => item.oriented
+            case None       =>
+              val canonical = variants(variant)
+              def transform(offset: TileOffset): TileOffset =
+                orientation.transform(offset = offset, width = canonical.footprint.width, height = canonical.footprint.height)
+              Placement.Variant(
+                footprint = canonical.footprint.oriented(orientation),
+                access = canonical.access.map(transform),
+                slots = canonical.slots.map(slot => slot.copy(offset = transform(slot.offset))),
+                passages = canonical.passages.map(passage => passage.copy(offset = transform(passage.offset)))
+              )
+          }
+        }
+      }
+    }
+
   def oriented(variant: Int, orientation: Orientation): Placement.Variant = {
     require(variant >= 0 && variant < variants.size, s"Variant must be in [0, ${variants.size}) but [$variant] provided")
-    require(orientations.contains(orientation), s"Orientation [$orientation] is not allowed")
-    overrides.find(item => item.orientation == orientation && item.variant == variant) match {
-      case Some(item) => item.oriented
-      case None       =>
-        val canonical = variants(variant)
-        def transform(offset: TileOffset): TileOffset =
-          orientation.transform(offset = offset, width = canonical.footprint.width, height = canonical.footprint.height)
-        Placement.Variant(
-          footprint = canonical.footprint.oriented(orientation),
-          access = canonical.access.map(transform),
-          slots = canonical.slots.map(slot => slot.copy(offset = transform(slot.offset))),
-          passages = canonical.passages.map(passage => passage.copy(offset = transform(passage.offset)))
-        )
+    orientedVariants(variant)(orientation.ordinal) match {
+      case Some(found) => found
+      case None        => throw IllegalArgumentException(s"Orientation [$orientation] is not allowed")
     }
   }
 }
