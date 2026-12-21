@@ -187,9 +187,9 @@ object Goldens {
     MapContent.generate(size)(tile => if (tile.x >= 24 && tile.y >= 20) (tile.x + tile.y) % 3 else 0).copy(structures = roads)
   }
 
-  private val boroughSpace: SpaceId = SpaceId(0)
+  private[runtime] val boroughSpace: SpaceId = SpaceId(0)
 
-  private val boroughMap: MapContent = {
+  private[runtime] val boroughMap: MapContent = {
     val size = MapSize(width = 24, height = 24)
     MapContent
       .flat(size)
@@ -214,9 +214,9 @@ object Goldens {
       )
   }
 
-  private val transitSpace: SpaceId = SpaceId(0)
+  private[runtime] val transitSpace: SpaceId = SpaceId(0)
 
-  private val transitMap: MapContent = {
+  private[runtime] val transitMap: MapContent = {
     val layout = TransitLayout.SingleDistrict
     val tiles = MapContent.rowMajor(layout.size)
     MapContent
@@ -480,7 +480,7 @@ object Goldens {
     }
   }
 
-  private def transitScript(module: TransitModule, tick: Int): Seq[InputAction] = {
+  private[runtime] def transitScript(module: TransitModule, tick: Int): Seq[InputAction] = {
     val types = module.types
     def at(x: Int, y: Int): TileCoordinate = TileCoordinate(x = x, y = y)
     def tile(x: Int, y: Int): TileRectangle = TileRectangle(origin = at(x, y), width = 1, height = 1)

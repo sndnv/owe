@@ -82,11 +82,12 @@ final class Simulation private (
 
   def tick: Tick = Tick(current)
 
-  def submit(inputs: Seq[InputAction]): Seq[InputResult] = {
+  def submit(inputs: Seq[InputAction], observer: TickObserver = TickObserver.Silent): Seq[InputResult] = {
     inputs.foreach { action =>
       require(action.tick == tick, s"Input for tick [${action.tick.value}] submitted during tick [$current]")
     }
     submitted = true
+    runners.values.foreach(_.trace(tick = tick, observer = observer))
     inputs.sortBy(action => (action.player, action.sequence)).map { action =>
       val result =
         if (received.add((action.player, action.sequence))) outcome(action)
@@ -102,10 +103,25 @@ final class Simulation private (
     received.clear()
   }
 
+  def spaces: Vector[SpaceId] = runners.keys.toVector
+
   def inspect[A](space: SpaceId)(read: SystemView => A): A = {
     require(runners.contains(space), s"Space [${space.value}] does not exist")
     runners(space).inspect(tick)(read)
   }
+
+  def chunkVersion(space: SpaceId, chunk: Int): Long = {
+    require(runners.contains(space), s"Space [${space.value}] does not exist")
+    runners(space).chunkVersion(chunk)
+  }
+
+  def footprintOf(space: SpaceId, entity: EntityId): Vector[TileCoordinate] = {
+    require(runners.contains(space), s"Space [${space.value}] does not exist")
+    runners(space).footprintOf(entity)
+  }
+
+  def spaceOf(entity: EntityId): Option[SpaceId] =
+    Option.when(store.isAlive(entity))(store.spaceOf(entity))
 
   def probe(space: SpaceId, player: PlayerId, action: CoreAction): ProbeResult =
     runners.get(space) match {

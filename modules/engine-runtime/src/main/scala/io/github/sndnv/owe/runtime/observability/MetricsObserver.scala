@@ -2,10 +2,13 @@ package io.github.sndnv.owe.runtime.observability
 
 import io.github.sndnv.owe.api.core.SpaceId
 import io.github.sndnv.owe.api.core.Tick
+import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.simulation.Simulation
 import io.github.sndnv.owe.simulation.tick.TickObserver
 import io.github.sndnv.owe.simulation.tick.TickStage
+import io.github.sndnv.owe.simulation.tick.TraceEvent
 
+import scala.collection.immutable.SortedSet
 import scala.collection.mutable
 
 private[runtime] final class MetricsObserver(clock: () => Long) extends TickObserver {
@@ -15,10 +18,25 @@ private[runtime] final class MetricsObserver(clock: () => Long) extends TickObse
   private var inputsNanos: Long = 0L
   private var stageStart: Long = 0L
   private var stageEvent: StageEvent = StageEvent()
+  private var watching: SortedSet[EntityId] = SortedSet.empty
+  private val events: mutable.ArrayBuffer[TraceEvent] = mutable.ArrayBuffer.empty
+
+  def watch(entities: SortedSet[EntityId]): Unit = watching = entities
+
+  def traces(): Vector[TraceEvent] = {
+    val collected = events.toVector
+    events.clear()
+    collected
+  }
 
   def applied(count: Int, nanos: Long): Unit = {
     inputs += count
     inputsNanos += nanos
+  }
+
+  def reset(): Unit = {
+    inputs = 0
+    inputsNanos = 0L
   }
 
   def step(simulation: Simulation): TickMetrics = {
@@ -39,8 +57,7 @@ private[runtime] final class MetricsObserver(clock: () => Long) extends TickObse
       stages = stages.toVector
     )
     stages.clear()
-    inputs = 0
-    inputsNanos = 0L
+    reset()
     metrics
   }
 
@@ -58,4 +75,8 @@ private[runtime] final class MetricsObserver(clock: () => Long) extends TickObse
     stageEvent.count = count
     stageEvent.commit()
   }
+
+  override def traced: SortedSet[EntityId] = watching
+
+  override def trace(tick: Tick, event: TraceEvent): Unit = events += event: Unit
 }

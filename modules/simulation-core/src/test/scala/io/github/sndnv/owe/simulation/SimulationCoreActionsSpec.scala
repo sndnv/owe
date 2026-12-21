@@ -49,6 +49,7 @@ import io.github.sndnv.owe.api.placement.UndoSettings
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemView
+import io.github.sndnv.owe.api.text.TextRef
 import io.github.sndnv.owe.simulation.map.MapContent
 import org.scalactic.source.Position
 import org.scalatest.Assertion
@@ -1022,7 +1023,9 @@ class SimulationCoreActionsSpec extends AnyFlatSpec with Matchers {
 }
 
 object SimulationCoreActionsSpec {
-  final case class Refused(reason: String) extends Rejection
+  final case class Refused(reason: String) extends Rejection {
+    override def text: TextRef = TextRef(key = "test.rejection.refused")
+  }
 
   final class Hamlet(despawnFirst: Boolean = false, undo: UndoSettings = UndoSettings(window = 3L, depth = 2))
       extends GameModule {

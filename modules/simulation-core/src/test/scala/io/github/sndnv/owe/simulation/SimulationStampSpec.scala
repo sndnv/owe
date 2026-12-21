@@ -41,10 +41,13 @@ import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemStage
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.map.MapContent
+import io.github.sndnv.owe.simulation.tick.TraceEvent
+import io.github.sndnv.owe.simulation.tick.TracingSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import scala.collection.immutable.SortedMap
+import scala.collection.immutable.SortedSet
 
 class SimulationStampSpec extends AnyFlatSpec with Matchers {
   import SimulationStampSpec.Caller
@@ -73,6 +76,22 @@ class SimulationStampSpec extends AnyFlatSpec with Matchers {
     heardAlong(simulation = simulation, y = 8) shouldBe (1L +: Vector.fill(11)(0L)) :+ 24L
     heardTiles(simulation) shouldBe 27
     walkersOf(simulation).map((caller, id) => valueOf(simulation)(_.get(caller.updates, id))) shouldBe Vector(6, 14, 3)
+  }
+
+  it should "trace the wakes of a step-waking walker at every tile it enters, the last one as its arrival" in {
+    val simulation = create(
+      Criers(
+        roads = (2 to 14).toVector.map(_ -> 5),
+        spawns = Vector(Spawn(kind = Kind.Crier, x = 2, y = 5, goals = Vector(14 -> 5)))
+      )
+    )
+    val crier = walkersOf(simulation).head._2
+    val recorder = TracingSpec.Recorder(SortedSet(crier))
+    (0 to 26).foreach(_ => simulation.step(recorder))
+    val reasons = recorder.events.flatMap(_._2.reason)
+
+    reasons.count(_ == TraceEvent.Reason.Step) shouldBe 11
+    reasons.count(_ == TraceEvent.Reason.Arrived) shouldBe 1
   }
 
   it should "apply stamps after the walker phase, where later stages see them, without changing movement versions" in {

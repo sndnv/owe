@@ -44,10 +44,13 @@ import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.map.MapContent
 import io.github.sndnv.owe.simulation.tick.TickObserver
 import io.github.sndnv.owe.simulation.tick.TickStage
+import io.github.sndnv.owe.simulation.tick.TraceEvent
+import io.github.sndnv.owe.simulation.tick.TracingSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import scala.collection.immutable.SortedMap
+import scala.collection.immutable.SortedSet
 import scala.collection.mutable
 
 class SimulationMotionSpec extends AnyFlatSpec with Matchers {
@@ -152,6 +155,26 @@ class SimulationMotionSpec extends AnyFlatSpec with Matchers {
     entriesOf(simulation)(pacer).status shouldBe MovementStatus.Arrived
     entriesOf(simulation)(pacer).location shouldBe meadow(x = 2, y = 5)
     lastRunOf(simulation, pacer) shouldBe 4L
+  }
+
+  it should "trace an arrival as a wake in the tick it arrives and a timer in the tick the walker asks for it" in {
+    val simulation = create(
+      Runners(
+        Vector(
+          Spawn(kind = Kind.Pacer, layer = Meadow, x = 2, y = 9, orders = Vector(0L -> Some(toMeadow(x = 2, y = 5)), 4L -> None))
+        )
+      )
+    )
+    val pacer = walkersOf(simulation)(0)
+    val recorder = TracingSpec.Recorder(SortedSet(pacer))
+    (0 to 4).foreach(_ => simulation.step(recorder))
+
+    recorder.events should contain(
+      0L -> TraceEvent(entity = pacer, kind = TraceEvent.Kind.Wake, reason = Some(TraceEvent.Reason.Timer), detail = "4")
+    )
+    recorder.events should contain(
+      4L -> TraceEvent(entity = pacer, kind = TraceEvent.Kind.Wake, reason = Some(TraceEvent.Reason.Arrived))
+    )
   }
 
   it should "start a new route from the last tile a walker entered, dropping its progress" in {

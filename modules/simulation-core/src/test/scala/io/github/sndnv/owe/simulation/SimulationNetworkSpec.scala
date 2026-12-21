@@ -48,6 +48,9 @@ import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.map.MapContent
 import io.github.sndnv.owe.simulation.movement.NetworkOracle
+import io.github.sndnv.owe.simulation.tick.TickObserver
+import io.github.sndnv.owe.simulation.tick.TraceEvent
+import io.github.sndnv.owe.simulation.tick.TracingSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -74,9 +77,21 @@ class SimulationNetworkSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "give the same results for every partition count" in {
-    val results = (1 to 4).map(scenario)
+    val results = (1 to 4).map(partitions => scenario(partitions))
 
     results.distinct.size shouldBe 1
+  }
+
+  it should "trace a network change as a wake of exactly the entities it notifies, without changing the results" in {
+    val recorder = TracingSpec.Recorder(TracingSpec.everyone(entities = 1024, generations = 32))
+    val (state, _, trace) = scenario(partitions = 2, observer = recorder)
+    val woken = recorder.events.filter(_._2.reason.contains(TraceEvent.Reason.NetworkChanged))
+
+    state shouldBe scenario(partitions = 2)._1
+    woken.size should be > 5
+    trace.indices.foreach { tick =>
+      woken.filter(_._1 == tick.toLong).map(_._2.entity).distinct.sorted shouldBe trace(tick).notified.sorted
+    }
   }
 
   it should "check attachments against current classes, planned placements and the candidate's own surfaces" in {
@@ -218,7 +233,10 @@ class SimulationNetworkSpec extends AnyFlatSpec with Matchers {
       "Structure [streets.annex] at [22, 20] cannot be placed: [joined]"
   }
 
-  private def scenario(partitions: Int): (SimulationState, SimulationCaches, Vector[Trace]) = {
+  private def scenario(
+    partitions: Int,
+    observer: TickObserver = TickObserver.Silent
+  ): (SimulationState, SimulationCaches, Vector[Trace]) = {
     val module = Streets()
     val simulation = create(module = module, partitions = partitions)
     val random = Random(23L)
@@ -272,7 +290,7 @@ class SimulationNetworkSpec extends AnyFlatSpec with Matchers {
       val afterInput = verify(simulation = simulation, module = module)
       val input = changed(before, afterInput)
       val placed = afterInput.keySet.diff(before.keySet)
-      simulation.step()
+      simulation.step(observer)
       val afterStep = verify(simulation = simulation, module = module)
       val notified = simulation.snapshot().spaces.head.notified
       val ran = simulation.inspect(SpaceId(0)) { view =>

@@ -163,13 +163,15 @@ final class TickRunner(
     purposes = purposes,
     sink = sink
   )
+  private val tracing: Tracing = Tracing()
   private val commitContext: BoundCommitContext = BoundCommitContext(
     store = store,
     scheduler = scheduler,
     commitSpace = space,
     spaceTiles = tiles,
     spawnContext = spawnContext,
-    sink = sink
+    sink = sink,
+    woken = entity => tracing.woken(entity = entity, reason = TraceEvent.Reason.System)
   )
   private val pending: mutable.ArrayBuffer[Outbox.Envelope] = mutable.ArrayBuffer.empty
   private val events: mutable.ArrayBuffer[Event] = mutable.ArrayBuffer.empty
@@ -398,6 +400,10 @@ final class TickRunner(
 
   def caches: Option[SimulationCaches.Space] =
     tiles.map(_.caches)
+
+  def chunkVersion(chunk: Int): Long = requireTiles().mapStore.version(chunk)
+
+  def footprintOf(entity: EntityId): Vector[TileCoordinate] = requireTiles().footprintOf(entity)
 
   def movementState: Option[SimulationState.SpaceMovement] =
     tiles.flatMap(_.movementState)
@@ -795,6 +801,7 @@ final class TickRunner(
       scheduler.cancel(id)
       spaceTiles.remove(id)
       store.despawn(id)
+      tracing.despawned(id)
     }
   }
 
@@ -823,7 +830,11 @@ final class TickRunner(
     commands += 1
   }
 
+  def trace(tick: Tick, observer: TickObserver): Unit =
+    tracing.begin(tick = tick, observer = observer)
+
   def run(tick: Tick, observer: TickObserver = TickObserver.Silent): Unit = {
+    trace(tick = tick, observer = observer)
     observe(observer, TickStage.Activation)(groupByType(scheduler.activate(tick)))
     observe(observer, TickStage.StartSystems)(runSystems(SystemStage.Start, tick))
     phaseStages.foreach { (phase, systemStage, updateStage, systemsStage) =>
@@ -851,6 +862,7 @@ final class TickRunner(
       handled
     }
     recorded = recorded.filter(entry => tick.value - entry.tick.value < undoSettings.window)
+    trace(tick = tick, observer = TickObserver.Silent)
   }
 
   private def observe(observer: TickObserver, stage: TickStage)(body: => Int): Unit = {
@@ -894,13 +906,17 @@ final class TickRunner(
       val id = store.spawn(request.entityType, space)
       spawnContext.initialize(id)(request.initializer)
       scheduler.request(id, request.wake)
+      tracing.spawned(source = request.source, spawned = id, typeName = request.entityType.name)
     }
     outboxes.flatMap(_.movements).sortBy(request => (request.walker, request.sequence)).foreach {
       case Outbox.MovementRequest.Route(walker, _, goal, priority, shared) =>
         requireTiles().route(walker = walker, goal = goal, priority = priority, shared = shared, tick = tick)
+        tracing.queued(walker)(goal.toString)
       case Outbox.MovementRequest.Roam(walker, _, roaming, home, priority) =>
-        if (requireTiles().roam(walker = walker, roaming = roaming, home = home, priority = priority, tick = tick))
+        if (requireTiles().roam(walker = walker, roaming = roaming, home = home, priority = priority, tick = tick)) {
           scheduler.notify(walker)
+          tracing.woken(entity = walker, reason = TraceEvent.Reason.Failed)
+        }
     }
     outboxes.flatMap(_.hubs).sortBy(change => (change.hub.entity, change.sequence)).foreach { change =>
       if (change.declared) requireTiles().declareHub(change.hub) else requireTiles().removeHub(change.hub)
@@ -909,13 +925,17 @@ final class TickRunner(
     outboxes.flatMap(_.stamps).sortBy(stamp => (stamp.walker, stamp.sequence)).foreach(_.write())
     outboxes.foreach { outbox =>
       (0 until outbox.wakeIds.size).foreach { position =>
-        scheduler.request(EntityId.fromValue(outbox.wakeIds(position)), WakeRequest.fromValue(outbox.wakeRequests(position)))
+        val id = EntityId.fromValue(outbox.wakeIds(position))
+        val wake = WakeRequest.fromValue(outbox.wakeRequests(position))
+        scheduler.request(id, wake)
+        tracing.requested(entity = id, wake = wake)
       }
       pending ++= outbox.messages
       dying ++= outbox.despawns
       changes ++= outbox.changes
       outbox.clear()
     }
+    tracing.flushTimers()
   }
 
   private def applyChanges(tick: Tick): Unit = {
@@ -949,6 +969,7 @@ final class TickRunner(
             change.absorbed.foreach { id =>
               scheduler.cancel(id)
               store.despawn(id)
+              tracing.despawned(id)
             }
             demolish(children)
             orphans.foreach(spaceTiles.unlink)
@@ -971,7 +992,10 @@ final class TickRunner(
   }
 
   private def deliver(tick: Tick): Int = {
-    tiles.foreach(_.claim().foreach(scheduler.notify))
+    tiles.foreach(_.claim().foreach { id =>
+      scheduler.notify(id)
+      tracing.woken(entity = id, reason = TraceEvent.Reason.Blocked)
+    })
     applyChanges(tick)
     pending.sortInPlace()
     var delivered = 0
@@ -980,15 +1004,19 @@ final class TickRunner(
       val target = pending(position).target
       var end = position
       while (end < pending.size && pending(end).target == target) end += 1
+      (position until end).foreach(index => tracing.sent(pending(index)))
       if (store.isAlive(target)) {
         val entityType = store.typeOf(target)
         receiveContext.bind(self = target, tick = tick, space = space, outbox = receiveOutbox)
         try
           (position until end).foreach { index =>
+            tracing.received(pending(index))
             entityType.receive(context = receiveContext, source = pending(index).source, message = pending(index).message)
           }
         finally receiveContext.unbind()
         scheduler.notify(target)
+        val sources = position until end
+        tracing.delivered(target)(sources.map(pending(_).source))
         delivered += end - position
       }
       position = end
@@ -1053,6 +1081,7 @@ final class TickRunner(
       if (isPlaced(id)) tiles.foreach(_.remove(id))
       tiles.foreach(_.removeWalker(id))
       store.despawn(id)
+      tracing.despawned(id)
     }
     tiles.foreach(spaceTiles => orphans.foreach(spaceTiles.unlink))
     settle()
@@ -1061,6 +1090,8 @@ final class TickRunner(
   private def advance(tick: Tick): Int =
     tiles.fold(0) { spaceTiles =>
       val (moved, woken) = spaceTiles.advance(tick)
+      spaceTiles.replanned.foreach(walker => tracing.queued(walker)(TickRunner.Replan))
+      woken.foreach(walker => tracing.moved(walker)(spaceTiles.statusOf(walker)))
       typesByPhase(Phase.Walkers.ordinal).foreach { typeIndex =>
         val ids = activeByType(typeIndex)
         val updated = (0 until ids.size).map(position => EntityId.fromValue(ids(position))) ++
@@ -1074,14 +1105,23 @@ final class TickRunner(
   private def servePaths(): Int =
     tiles.fold(0) { spaceTiles =>
       val served = spaceTiles.servePaths(pathingSettings.budget)
-      served.foreach(scheduler.notify)
+      served.foreach { walker =>
+        scheduler.notify(walker)
+        tracing.served(walker)(spaceTiles.statusOf(walker))
+      }
       served.size
     }
 
   private def settle(): Unit =
     tiles.foreach { spaceTiles =>
-      spaceTiles.refreshNetworks().foreach(scheduler.notify)
-      spaceTiles.refreshWalkers().foreach(scheduler.notify)
+      spaceTiles.refreshNetworks().foreach { id =>
+        scheduler.notify(id)
+        tracing.woken(entity = id, reason = TraceEvent.Reason.NetworkChanged)
+      }
+      spaceTiles.refreshWalkers().foreach { walker =>
+        scheduler.notify(walker)
+        tracing.woken(entity = walker, reason = TraceEvent.Reason.RoadLost)
+      }
     }
 
   private def isPlaced(id: EntityId): Boolean =
@@ -1095,4 +1135,6 @@ final class TickRunner(
 
 object TickRunner {
   private val OffMap: String = Condition.InBounds().label
+
+  private val Replan: String = "replan"
 }

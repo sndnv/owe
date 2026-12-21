@@ -43,6 +43,7 @@ import io.github.sndnv.owe.api.placement.UndoSettings
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemView
+import io.github.sndnv.owe.api.text.TextRef
 import io.github.sndnv.owe.simulation.map.MapContent
 import io.github.sndnv.owe.simulation.map.TestLayers
 import io.github.sndnv.owe.simulation.tick.RunnerFixture.Note
@@ -356,7 +357,9 @@ class SimulationSpec extends AnyFlatSpec with Matchers {
 }
 
 object SimulationSpec {
-  final case class TestRejection(reason: String) extends Rejection
+  final case class TestRejection(reason: String) extends Rejection {
+    override def text: TextRef = TextRef(key = "test.rejection")
+  }
 
   object Accepting extends PlacementCondition {
     override val name: String = "test.accepting"

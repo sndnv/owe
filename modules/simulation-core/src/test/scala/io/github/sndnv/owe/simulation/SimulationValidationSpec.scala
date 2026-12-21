@@ -48,10 +48,14 @@ import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemStage
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.map.MapContent
+import io.github.sndnv.owe.simulation.tick.TickObserver
+import io.github.sndnv.owe.simulation.tick.TraceEvent
+import io.github.sndnv.owe.simulation.tick.TracingSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import scala.collection.immutable.SortedMap
+import scala.collection.immutable.SortedSet
 import scala.util.Random
 
 class SimulationValidationSpec extends AnyFlatSpec with Matchers {
@@ -348,6 +352,67 @@ class SimulationValidationSpec extends AnyFlatSpec with Matchers {
       (MovementStatus.GoalLost, path(1), entered)
   }
 
+  it should "trace replans, lost roads and lost goals when they happen, inputs included" in {
+    def wake(entity: EntityId, reason: TraceEvent.Reason): TraceEvent =
+      TraceEvent(entity = entity, kind = TraceEvent.Kind.Wake, reason = Some(reason))
+    def walking(): Simulation =
+      create(
+        Wardens(
+          Vector(
+            Spawn(
+              kind = Kind.Walker,
+              layer = Field,
+              x = 2,
+              y = 8,
+              orders = Vector(0L -> Target.Tile(layer = Field, x = 12, y = 8))
+            )
+          )
+        )
+      )
+
+    val replanning = walking()
+    val replanned = TracingSpec.Recorder(SortedSet(wardensOf(replanning)(0)))
+    steps(
+      simulation = replanning,
+      until = 8L,
+      inputs =
+        Map(3L -> Vector(place(name = "wardens.hut", x = 6, y = 4)), 5L -> Vector(place(name = "wardens.hut", x = 8, y = 8))),
+      observer = replanned
+    )
+    replanned.events should contain(
+      8L -> TraceEvent(entity = wardensOf(replanning)(0), kind = TraceEvent.Kind.PathQueued, detail = "replan")
+    )
+
+    val stopping = walking()
+    val stopped = TracingSpec.Recorder(SortedSet(wardensOf(stopping)(0)))
+    steps(
+      simulation = stopping,
+      until = 4L,
+      inputs = Map(2L -> Vector(place(name = "wardens.hut", x = 3, y = 8))),
+      observer = stopped
+    )
+    stopped.events should contain(4L -> wake(entity = wardensOf(stopping)(0), reason = TraceEvent.Reason.RoadLost))
+
+    val standing = create(Wardens(Vector(Spawn(kind = Kind.Walker, layer = Field, x = 5, y = 5))))
+    val stood = TracingSpec.Recorder(SortedSet(wardensOf(standing)(0)))
+    steps(
+      simulation = standing,
+      until = 1L,
+      inputs = Map(1L -> Vector(place(name = "wardens.hut", x = 5, y = 5))),
+      observer = stood
+    )
+    stood.events shouldBe Vector(1L -> wake(entity = wardensOf(standing)(0), reason = TraceEvent.Reason.RoadLost))
+
+    val losing = create(
+      Wardens(Vector(Spawn(kind = Kind.Walker, layer = Field, x = 2, y = 4, orders = Vector(0L -> Target.Depot(14, 4)))))
+    )
+    val depot = depotsOf(losing)(TileCoordinate(x = 14, y = 4))
+    val lost = TracingSpec.Recorder(SortedSet(wardensOf(losing)(0), depot))
+    steps(simulation = losing, until = 4L, inputs = Map(3L -> Vector(demolish(x = 14, y = 4))), observer = lost)
+    lost.events should contain(3L -> TraceEvent(entity = depot, kind = TraceEvent.Kind.Despawned))
+    lost.events should contain(4L -> wake(entity = wardensOf(losing)(0), reason = TraceEvent.Reason.GoalLost))
+  }
+
   it should "follow a moving target, replanning only when the target left the path's last tile at the start of the stage" in {
     def chase(runnerFirst: Boolean): Vector[(Int, MovementStatus, Long, Vector[Int])] = {
       val runner =
@@ -503,10 +568,19 @@ class SimulationValidationSpec extends AnyFlatSpec with Matchers {
     )
   }
 
-  private def steps(simulation: Simulation, until: Long, inputs: Map[Long, Vector[CoreAction]]): Unit =
+  private def steps(
+    simulation: Simulation,
+    until: Long,
+    inputs: Map[Long, Vector[CoreAction]],
+    observer: TickObserver = TickObserver.Silent
+  ): Unit =
     while (simulation.tick.value <= until) {
-      inputs.get(simulation.tick.value).foreach(actions => submit(simulation, actions*).foreach(_ shouldBe Outcome.Accepted))
-      simulation.step()
+      inputs
+        .get(simulation.tick.value)
+        .foreach(actions =>
+          observed(simulation = simulation, actions = actions, observer = observer).foreach(_ shouldBe Outcome.Accepted)
+        )
+      simulation.step(observer)
     }
 
   private def place(name: String, x: Int, y: Int): CoreAction =
@@ -516,16 +590,22 @@ class SimulationValidationSpec extends AnyFlatSpec with Matchers {
     CoreAction.Demolish(TileRectangle(origin = TileCoordinate(x = x, y = y), width = 1, height = 1))
 
   private def submit(simulation: Simulation, actions: CoreAction*): Vector[Outcome] =
+    observed(simulation = simulation, actions = actions.toVector, observer = TickObserver.Silent)
+
+  private def observed(simulation: Simulation, actions: Vector[CoreAction], observer: TickObserver): Vector[Outcome] =
     simulation
-      .submit(actions.zipWithIndex.map { (action, sequence) =>
-        InputAction(
-          tick = simulation.tick,
-          player = PlayerId(1),
-          sequence = simulation.tick.value * 16L + sequence,
-          space = SpaceId(0),
-          payload = Payload.Core(action)
-        )
-      })
+      .submit(
+        inputs = actions.zipWithIndex.map { (action, sequence) =>
+          InputAction(
+            tick = simulation.tick,
+            player = PlayerId(1),
+            sequence = simulation.tick.value * 16L + sequence,
+            space = SpaceId(0),
+            payload = Payload.Core(action)
+          )
+        },
+        observer = observer
+      )
       .map(_.outcome)
       .toVector
 

@@ -1,0 +1,408 @@
+syntax = "proto3";
+
+package io.github.sndnv.owe.protocol.session;
+
+import "io/github/sndnv/owe/protocol/input/input.proto";
+import "io/github/sndnv/owe/protocol/save/save.proto";
+
+message ClientMessage {
+  oneof message {
+    Hello hello = 1;
+    Subscribe subscribe = 2;
+    Ack ack = 3;
+    Input input = 4;
+    Probe probe = 5;
+    Inspect inspect = 6;
+    Trace trace = 7;
+    Control control = 8;
+  }
+}
+
+message Hello {
+  string language = 1;
+}
+
+message Subscribe {
+  int32 space = 1;
+  Rectangle viewport = 2;
+  repeated string overlays = 3;
+  DetailKind detail = 4;
+  int32 rate = 5;
+}
+
+enum DetailKind {
+  DETAIL_KIND_UNSPECIFIED = 0;
+  DETAIL_KIND_TILES = 1;
+  DETAIL_KIND_CHUNKS = 2;
+}
+
+message Rectangle {
+  int32 x = 1;
+  int32 y = 2;
+  int32 width = 3;
+  int32 height = 4;
+}
+
+message Ack {
+  int64 tick = 1;
+}
+
+message Input {
+  int64 sequence = 1;
+  int32 space = 2;
+  oneof payload {
+    io.github.sndnv.owe.protocol.input.ModulePayload module = 3;
+    io.github.sndnv.owe.protocol.input.CorePayload core = 4;
+  }
+}
+
+message Probe {
+  int64 sequence = 1;
+  int32 space = 2;
+  io.github.sndnv.owe.protocol.input.CorePayload action = 3;
+}
+
+message Inspect {
+  repeated int64 entities = 1;
+}
+
+message Trace {
+  repeated int64 entities = 1;
+}
+
+message Control {
+  oneof command {
+    Pause pause = 1;
+    Resume resume = 2;
+    Step step = 3;
+    Speed speed = 4;
+    TakeCheckpoint checkpoint = 5;
+    ReplayFrom replay_from = 6;
+    RequestChecksums checksums = 7;
+  }
+}
+
+message Pause {}
+
+message Resume {}
+
+message Step {
+  int32 ticks = 1;
+}
+
+message Speed {
+  int32 percent = 1;
+}
+
+message TakeCheckpoint {}
+
+message ReplayFrom {
+  int64 tick = 1;
+}
+
+message RequestChecksums {}
+
+message ServerMessage {
+  oneof message {
+    Welcome welcome = 1;
+    Snapshot snapshot = 2;
+    InputOutcome input_outcome = 3;
+    ProbeOutcome probe_outcome = 4;
+    TraceEvents trace_events = 5;
+    Perf perf = 6;
+    ControlOutcome control_outcome = 7;
+    SessionFailure failure = 8;
+  }
+}
+
+message Welcome {
+  int32 engine_schema = 1;
+  int32 engine_behavior = 2;
+  string module = 3;
+  int32 module_schema = 4;
+  int32 module_behavior = 5;
+  int32 player = 6;
+  repeated CapabilityKind capabilities = 7;
+  int64 tick_nanos = 8;
+  int32 chunk_size = 9;
+  repeated SpaceDescription spaces = 10;
+  repeated EntityTypeDescription entity_types = 11;
+  repeated TileLayerDescription tile_layers = 12;
+  repeated string movement_layers = 13;
+  repeated string action_kinds = 14;
+  int64 tick = 15;
+  LoopState loop = 16;
+  int32 max_rate = 17;
+}
+
+enum CapabilityKind {
+  CAPABILITY_KIND_UNSPECIFIED = 0;
+  CAPABILITY_KIND_OBSERVE = 1;
+  CAPABILITY_KIND_INPUT = 2;
+  CAPABILITY_KIND_CONTROL = 3;
+  CAPABILITY_KIND_DEBUG = 4;
+}
+
+message SpaceDescription {
+  int32 id = 1;
+  int32 width = 2;
+  int32 height = 3;
+}
+
+message EntityTypeDescription {
+  string name = 1;
+  string phase = 2;
+  bool placed = 3;
+  bool mobile = 4;
+}
+
+message TileLayerDescription {
+  string name = 1;
+  io.github.sndnv.owe.protocol.save.ColumnKind kind = 2;
+}
+
+message LoopState {
+  bool paused = 1;
+  int32 speed = 2;
+  repeated int64 checkpoints = 3;
+}
+
+message Snapshot {
+  int64 tick = 1;
+  int64 base_tick = 2;
+  int32 space = 3;
+  LoopState loop = 4;
+  repeated EntityRecord upserts = 5;
+  repeated int64 removals = 6;
+  repeated ChunkRecord chunks = 7;
+  repeated ChunkSummary summaries = 8;
+  repeated InspectedEntity inspected = 9;
+  repeated Text hud = 10;
+  bool full = 11;
+  repeated int64 uninspected = 12;
+}
+
+message EntityRecord {
+  int64 id = 1;
+  string type = 2;
+  oneof body {
+    PlacedRecord placed = 3;
+    MobileRecord mobile = 4;
+  }
+}
+
+message PlacedRecord {
+  int32 x = 1;
+  int32 y = 2;
+  int32 orientation = 3;
+  int32 variant = 4;
+  repeated Tile footprint = 5;
+  int64 parent = 6;
+  int32 faction = 7;
+}
+
+message Tile {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+message MobileRecord {
+  LocationRecord location = 1;
+  string status = 2;
+  SegmentRecord segment = 3;
+  int64 target = 4;
+}
+
+message LocationRecord {
+  string layer = 1;
+  int32 x = 2;
+  int32 y = 3;
+}
+
+message SegmentRecord {
+  LocationRecord from = 1;
+  LocationRecord to = 2;
+  int64 start = 3;
+  int64 end = 4;
+}
+
+message ChunkRecord {
+  int32 x = 1;
+  int32 y = 2;
+  int64 version = 3;
+  repeated int32 heights = 4;
+  repeated io.github.sndnv.owe.protocol.save.ColumnSection layers = 5;
+}
+
+message ChunkSummary {
+  int32 x = 1;
+  int32 y = 2;
+  int32 placed = 3;
+  int32 walkers = 4;
+}
+
+message InspectedEntity {
+  int64 id = 1;
+  string type = 2;
+  repeated FieldRecord fields = 3;
+}
+
+message FieldRecord {
+  string name = 1;
+  io.github.sndnv.owe.protocol.save.ColumnKind kind = 2;
+  int64 raw = 3;
+  string text = 4;
+}
+
+message Text {
+  string text = 1;
+  string key = 2;
+}
+
+message InputOutcome {
+  int64 sequence = 1;
+  oneof outcome {
+    Accepted accepted = 2;
+    Partial partial = 3;
+    Rejected rejected = 4;
+  }
+}
+
+message Accepted {}
+
+message Partial {
+  repeated Tile skipped = 1;
+}
+
+message Rejected {
+  Text reason = 1;
+}
+
+message ProbeOutcome {
+  int64 sequence = 1;
+  oneof outcome {
+    PlacingResult placing = 2;
+    DemolishingResult demolishing = 3;
+    UndoingResult undoing = 4;
+    Rejected rejected = 5;
+  }
+}
+
+message PlacingResult {
+  repeated CandidateRecord placements = 1;
+  repeated SkippedTile skipped = 2;
+  int64 price = 3;
+}
+
+message CandidateRecord {
+  string type = 1;
+  int32 x = 2;
+  int32 y = 3;
+  int32 orientation = 4;
+  int32 variant = 5;
+  repeated Tile footprint = 6;
+}
+
+message SkippedTile {
+  Tile tile = 1;
+  Text reason = 2;
+}
+
+message DemolishingResult {
+  repeated int64 entities = 1;
+  int64 price = 2;
+}
+
+message UndoingResult {
+  repeated int64 removing = 1;
+  repeated CandidateRecord restoring = 2;
+  int64 price = 3;
+}
+
+message TraceEvents {
+  int64 tick = 1;
+  repeated TraceEvent events = 2;
+}
+
+message TraceEvent {
+  int64 entity = 1;
+  TraceKind kind = 2;
+  int64 other = 3;
+  WakeReasonKind reason = 4;
+  string detail = 5;
+}
+
+enum TraceKind {
+  TRACE_KIND_UNSPECIFIED = 0;
+  TRACE_KIND_MESSAGE_IN = 1;
+  TRACE_KIND_MESSAGE_OUT = 2;
+  TRACE_KIND_WAKE = 3;
+  TRACE_KIND_PATH_QUEUED = 4;
+  TRACE_KIND_PATH_SERVED = 5;
+  TRACE_KIND_SPAWNED = 6;
+  TRACE_KIND_DESPAWNED = 7;
+}
+
+enum WakeReasonKind {
+  WAKE_REASON_KIND_UNSPECIFIED = 0;
+  WAKE_REASON_KIND_TIMER = 1;
+  WAKE_REASON_KIND_MESSAGE = 2;
+  WAKE_REASON_KIND_COMMAND = 3;
+  WAKE_REASON_KIND_PATH_READY = 4;
+  WAKE_REASON_KIND_ARRIVED = 5;
+  WAKE_REASON_KIND_FAILED = 6;
+  WAKE_REASON_KIND_BLOCKED = 7;
+  WAKE_REASON_KIND_GOAL_LOST = 8;
+  WAKE_REASON_KIND_ROAD_LOST = 9;
+  WAKE_REASON_KIND_NETWORK_CHANGED = 10;
+  WAKE_REASON_KIND_STEP = 11;
+  WAKE_REASON_KIND_SYSTEM = 12;
+}
+
+message Perf {
+  int64 tick = 1;
+  int32 ticks = 2;
+  int64 input_nanos = 3;
+  int64 step_nanos = 4;
+  repeated StageTime stages = 5;
+}
+
+message StageTime {
+  int32 space = 1;
+  string stage = 2;
+  int32 count = 3;
+  int64 total_nanos = 4;
+  int64 max_nanos = 5;
+}
+
+message ControlOutcome {
+  oneof outcome {
+    CheckpointTaken checkpoint = 1;
+    Replayed replayed = 2;
+    ChecksumsReport checksums = 3;
+    Rejected rejected = 4;
+  }
+}
+
+message CheckpointTaken {
+  int64 tick = 1;
+}
+
+message Replayed {
+  int64 tick = 1;
+}
+
+message ChecksumsReport {
+  int64 tick = 1;
+  repeated SubsystemChecksum values = 2;
+}
+
+message SubsystemChecksum {
+  string subsystem = 1;
+  int64 value = 2;
+}
+
+message SessionFailure {
+  Text reason = 1;
+  bool fatal = 2;
+}

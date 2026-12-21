@@ -74,11 +74,13 @@ final class SpaceTiles(
   )
   private val flowFields: FlowFields =
     FlowFields(size = size, registry = movement, tiles = movementTiles, gridOf = pathSearch.gridOf)
-  private val walkers: MovementTable = MovementTable()
   private val motion: Motion = Motion(size = size, registry = movement, tiles = movementTiles, seed = seed)
+  private val walkers: MovementTable =
+    MovementTable(chunks = size.chunkCount, chunkOf = step => size.chunkIndex(motion.tileAt(step)))
   private val reclassified: mutable.TreeSet[Int] = mutable.TreeSet.empty
   private var moved: Long = 0L
   private var trails: SortedMap[EntityId, Vector[Int]] = SortedMap.empty
+  private var replans: Vector[EntityId] = Vector.empty
   private val occupants: Array[Long] = Array.fill(size.chunkCount * MapStore.ChunkTiles)(EntityId.Empty.value)
   private val sums: Vector[Array[Int]] = effects.effects.map(_ => Array.fill(size.chunkCount * MapStore.ChunkTiles)(0))
   private val chunkKeys: Int = TileCoordinate(x = size.chunkColumns - 1, y = size.chunkRows - 1).morton + 1
@@ -377,12 +379,16 @@ final class SpaceTiles(
       )
     }
     trails = SortedMap.from(advanced.filter(_.entered.nonEmpty).map(found => found.entry.entity -> found.entered))
+    replans = advanced.collect { case found if found.entry.status == MovementStatus.Waiting => found.entry.entity }
     val woken = advanced.filter { found =>
       MovementTable.Woken.contains(found.entry.status) ||
       found.entered.nonEmpty && movement.stepWakes(store.typeIndexOf(found.entry.entity))
     }
     (advanced.size, woken.map(_.entry.entity))
   }
+
+  def replanned: Vector[EntityId] =
+    replans
 
   def claim(): Vector[EntityId] =
     walkers.claim(walker => movement.occupancies(store.typeIndexOf(walker)).map(_.blockedLimit))
@@ -806,9 +812,15 @@ final class SpaceTiles(
     val chunkRows =
       (area.origin.y / MapSize.ChunkSize) to (Math.min(area.origin.y + area.height, size.height) - 1) / MapSize.ChunkSize
     for (row <- chunkRows; column <- chunkColumns) {
-      entries(TileCoordinate(x = column, y = row).morton).range((typeIndex, 0L), (typeIndex + 1, 0L)).foreach { (_, key) =>
-        if (!found.contains(key) && overlaps(id = idOf(key), typeIndex = typeIndex, area = area)) found += key
-      }
+      if (entityType.movement.isDefined)
+        walkers.locatedIn(row * size.chunkColumns + column).foreach { id =>
+          if (store.typeIndexOf(id) == typeIndex && area.contains(motion.tileAt(walkers.entryOf(id).location)))
+            found += sortKey(id)
+        }
+      else
+        entries(TileCoordinate(x = column, y = row).morton).range((typeIndex, 0L), (typeIndex + 1, 0L)).foreach { (_, key) =>
+          if (!found.contains(key) && overlaps(id = idOf(key), typeIndex = typeIndex, area = area)) found += key
+        }
     }
     found.foreach(key => visit(idOf(key)))
   }
@@ -841,7 +853,8 @@ final class SpaceTiles(
       junctions = networks.junctions,
       attachments = networks.attachments,
       members = networks.memberships,
-      queue = walkers.queued
+      queue = walkers.queued,
+      walkers = walkers.chunked
     )
 
   private def refreshMovement(tiles: Vector[TileCoordinate]): Unit =
