@@ -50,6 +50,8 @@ import io.github.sndnv.owe.api.system.SystemStage
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.map.MapContent
 import io.github.sndnv.owe.simulation.random.PhiloxRandomStream
+import io.github.sndnv.owe.simulation.tick.TraceEvent
+import io.github.sndnv.owe.simulation.tick.TracingSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -355,6 +357,23 @@ class SimulationRoamingSpec extends AnyFlatSpec with Matchers {
       Some(Goal.ToTile(layer = Street.name, tile = TileCoordinate(x = 8, y = 5))),
       1,
       None
+    )
+  }
+
+  it should "trace a roam that fails to start as a wake in the tick it fails" in {
+    val layout = Layout(roads = (2 to 8).toVector.map(_ -> 5) :+ (12 -> 9), stalls = Vector(5 -> 4, 12 -> 10))
+    val spawns = Vector(
+      Spawn(kind = Kind.Hawker, x = 2, y = 5, home = 5 -> 4),
+      Spawn(kind = Kind.Hawker, x = 12, y = 9, home = 12 -> 10)
+    )
+    val directed = roaming.copy(directions = Vector(Roaming.Direction.North, Roaming.Direction.West, Roaming.Direction.East))
+    val simulation = create(module = Hawkers(layout = layout, spawns = spawns, roaming = directed))
+    val recorder = TracingSpec.Recorder(TracingSpec.everyone(entities = 32))
+    simulation.step(recorder)
+    val stranded = entriesOf(simulation).keys.toVector(1)
+
+    recorder.events.filter(_._2.reason.contains(TraceEvent.Reason.Failed)) shouldBe Vector(
+      0L -> TraceEvent(entity = stranded, kind = TraceEvent.Kind.Wake, reason = Some(TraceEvent.Reason.Failed))
     )
   }
 

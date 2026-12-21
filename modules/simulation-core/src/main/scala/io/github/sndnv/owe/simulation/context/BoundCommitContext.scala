@@ -19,7 +19,8 @@ private[simulation] final class BoundCommitContext(
   commitSpace: SpaceId,
   spaceTiles: Option[SpaceTiles],
   spawnContext: BoundSpawnContext,
-  sink: LogSink
+  sink: LogSink,
+  woken: EntityId => Unit
 ) extends BoundSetupContext(
       store = store,
       scheduler = scheduler,
@@ -43,8 +44,11 @@ private[simulation] final class BoundCommitContext(
   override def despawn(entity: EntityId): Unit =
     deaths += inSpace(entity)
 
-  override def wake(entity: EntityId): Unit =
-    scheduler.notify(inSpace(entity))
+  override def wake(entity: EntityId): Unit = {
+    val woke = inSpace(entity)
+    scheduler.notify(woke)
+    woken(woke)
+  }
 
   override def emit(event: Event): Unit = {
     requireBound()

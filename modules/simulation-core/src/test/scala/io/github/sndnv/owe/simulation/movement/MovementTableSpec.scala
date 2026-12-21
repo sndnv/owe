@@ -13,13 +13,14 @@ import org.scalatest.matchers.should.Matchers
 import scala.collection.mutable
 
 class MovementTableSpec extends AnyFlatSpec with Matchers {
+  import MovementTableSpec.emptyTable
   import MovementTableSpec.entry
   import MovementTableSpec.goal
   import MovementTableSpec.moved
   import MovementTableSpec.walker
 
   "A MovementTable" should "locate walkers as idle entries without goals" in {
-    val table = MovementTable()
+    val table = emptyTable()
     table.locate(entity = walker(2), location = 7)
 
     table.contains(walker(2)) shouldBe true
@@ -53,7 +54,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "queue requests by priority, then tick, then walker" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 5).foreach(index => table.locate(entity = walker(index), location = index))
     table.request(entity = walker(3), goal = goal(1), priority = 1, shared = false, tick = Tick(4L))
     table.request(entity = walker(4), goal = goal(2), priority = 0, shared = false, tick = Tick(6L))
@@ -71,7 +72,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "replace a walker's queued request and clear its last result" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 3).foreach(index => table.locate(entity = walker(index), location = index))
     table.request(entity = walker(0), goal = goal(1), priority = 0, shared = true, tick = Tick(1L))
     table.request(entity = walker(1), goal = goal(2), priority = 1, shared = false, tick = Tick(1L))
@@ -94,7 +95,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "advance only moving walkers, in walker order, and return them with the steps they entered" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 5).foreach(index => table.locate(entity = walker(index), location = index))
     (0 until 4).foreach(index =>
       table.request(entity = walker(index), goal = goal(index), priority = 0, shared = false, tick = Tick(1L))
@@ -127,7 +128,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "advance every walker from the entries at the start of the stage and queue new requests" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 6).foreach(index => table.locate(entity = walker(index), location = index))
     (0 until 6).foreach(index =>
       table.request(entity = walker(index), goal = goal(index), priority = 0, shared = false, tick = Tick(1L))
@@ -148,7 +149,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "replace requests with roaming entries and advance roaming walkers" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 4).foreach(index => table.locate(entity = walker(index), location = index))
     (0 until 4).foreach(index =>
       table.request(entity = walker(index), goal = goal(index), priority = 0, shared = false, tick = Tick(1L))
@@ -178,7 +179,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "find walkers by location and stop walkers that lost their road, dropping their requests and paths" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 4).foreach(index => table.locate(entity = walker(index), location = index % 2))
     table.request(entity = walker(1), goal = goal(1), priority = 0, shared = false, tick = Tick(1L))
     table.request(entity = walker(2), goal = goal(2), priority = 0, shared = false, tick = Tick(1L))
@@ -199,7 +200,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "remove walkers together with their queued requests" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 3).foreach(index => table.locate(entity = walker(index), location = index))
     table.request(entity = walker(0), goal = goal(1), priority = 0, shared = false, tick = Tick(1L))
     table.request(entity = walker(1), goal = goal(2), priority = 0, shared = false, tick = Tick(1L))
@@ -213,7 +214,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
 
   it should "serve requests in order until the budget is used up, finishing every search it starts" in {
     def served(budget: Int, expansions: Vector[Int]): (Vector[EntityId], Vector[MovementStatus], Vector[EntityId]) = {
-      val table = MovementTable()
+      val table = emptyTable()
       val searched = mutable.ArrayBuffer.empty[EntityId]
       expansions.indices.foreach { index =>
         table.locate(entity = walker(index), location = index)
@@ -241,13 +242,13 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "list its entries by walker and requeue waiting entries when restored" in {
-    val table = MovementTable()
+    val table = emptyTable()
     (0 until 4).foreach(index => table.locate(entity = walker(3 - index), location = index))
     table.request(entity = walker(2), goal = goal(1), priority = 1, shared = false, tick = Tick(1L))
     table.request(entity = walker(3), goal = goal(2), priority = 0, shared = true, tick = Tick(2L))
     table.request(entity = walker(1), goal = goal(3), priority = 0, shared = false, tick = Tick(3L))
     table.serve(budget = 1)(entry => (routed(entry), 1)): Unit
-    val restored = MovementTable()
+    val restored = emptyTable()
     restored.restore(table.state)
 
     table.state.map(_.entity) shouldBe Vector(0, 1, 2, 3).map(walker)
@@ -257,7 +258,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "grant claims on free tiles in walker order, count denials and block walkers at their limit" in {
-    val table = MovementTable()
+    val table = emptyTable()
     val roam = SimulationState.Roam(remaining = 3, choice = Roaming.JunctionChoice.Uniform, blocked = 0, extra = 0)
     table.restore(
       Vector(
@@ -313,7 +314,7 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "keep tiles for their occupants, even ones about to leave or sharing a tile, and grant each tile once" in {
-    val table = MovementTable()
+    val table = emptyTable()
     table.restore(
       Vector(
         entry(index = 0, location = 0, path = Vector(0, 1)),
@@ -332,11 +333,37 @@ class MovementTableSpec extends AnyFlatSpec with Matchers {
     )
   }
 
+  it should "index walkers by the chunk of their location while they move, change status, leave and are restored" in {
+    val table = emptyTable()
+    (0 until 4).foreach(index => table.locate(entity = walker(index), location = index * 5))
+    table.locate(entity = walker(4), location = 1)
+
+    table.chunked shouldBe Vector(0 -> walker(0), 0 -> walker(4), 1 -> walker(1), 2 -> walker(2), 3 -> walker(3))
+
+    table.request(entity = walker(0), goal = goal(1), priority = 0, shared = false, tick = Tick(1L))
+    table.serve(budget = 1)(entry => (routed(entry), 1)): Unit
+    table.advance(entry => moved(entry.copy(location = 6, step = 1))): Unit
+    table.locate(entity = walker(4), location = 9)
+    table.lose(walker(1))
+    table.remove(walker(2))
+
+    table.locatedIn(0) shouldBe Vector.empty
+    table.locatedIn(1) shouldBe Vector(walker(0), walker(1), walker(4))
+    table.locatedIn(2) shouldBe Vector.empty
+    table.chunked shouldBe Vector(1 -> walker(0), 1 -> walker(1), 1 -> walker(4), 3 -> walker(3))
+
+    val restored = emptyTable()
+    restored.restore(table.state)
+    restored.chunked shouldBe table.chunked
+  }
+
   private def routed(entry: SimulationState.MovementEntry): SimulationState.MovementEntry =
     entry.copy(status = MovementStatus.Moving, path = Vector(entry.location, entry.location + 1, entry.location + 2))
 }
 
 object MovementTableSpec {
+  def emptyTable(): MovementTable = MovementTable(chunks = 4, chunkOf = location => location / 5)
+
   def walker(index: Int): EntityId = EntityId(index = index, generation = 0)
 
   def goal(x: Int): Goal = Goal.ToTile(layer = "test.land", tile = TileCoordinate(x = x, y = 0))

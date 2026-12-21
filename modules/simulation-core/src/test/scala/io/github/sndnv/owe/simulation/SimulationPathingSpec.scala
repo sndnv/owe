@@ -51,12 +51,15 @@ import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.map.MapContent
 import io.github.sndnv.owe.simulation.tick.TickObserver
 import io.github.sndnv.owe.simulation.tick.TickStage
+import io.github.sndnv.owe.simulation.tick.TraceEvent
+import io.github.sndnv.owe.simulation.tick.TracingSpec
 import org.scalactic.source.Position
 import org.scalatest.Assertion
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import scala.collection.immutable.SortedMap
+import scala.collection.immutable.SortedSet
 import scala.collection.mutable
 import scala.util.Random
 
@@ -310,6 +313,80 @@ class SimulationPathingSpec extends AnyFlatSpec with Matchers {
     (1 to 4).map(partitions => churned(partitions)).distinct.size shouldBe 1
   }
 
+  it should "trace the path requests, served paths and wakes of traced walkers" in {
+    val simulation = create(
+      Couriers(
+        spawns = Vector(
+          Spawn(kind = Kind.Cart, x = 1, y = 2),
+          Spawn(kind = Kind.Courier, x = 2, y = 10),
+          Spawn(kind = Kind.Courier, x = 4, y = 4),
+          Spawn(kind = Kind.Cart, x = 20, y = 5),
+          Spawn(kind = Kind.Courier, x = 6, y = 12)
+        ),
+        orders = Vector(
+          Order(tick = 0L, walker = 0, target = Target.Tile(x = 5, y = 2)),
+          Order(tick = 0L, walker = 1, target = Target.Depot(0)),
+          Order(tick = 0L, walker = 2, target = Target.Depot(0)),
+          Order(tick = 0L, walker = 3, target = Target.Tile(x = 10, y = 2)),
+          Order(tick = 0L, walker = 4, target = Target.Tile(x = 8, y = 12)),
+          Order(tick = 1L, walker = 0, target = Target.Best(indices = Vector(1, 2), maxCost = Long.MaxValue)),
+          Order(tick = 1L, walker = 1, target = Target.Depot(1))
+        ),
+        closures = Vector(1L -> 1)
+      )
+    )
+    val walkers = walkersOf(simulation)
+    val depots = depotsOf(simulation)
+    val recorder = TracingSpec.Recorder(SortedSet.from((0 to 3).map(walkers)))
+    def queued(walker: Int, goal: Goal): TraceEvent =
+      TraceEvent(entity = walkers(walker), kind = TraceEvent.Kind.PathQueued, detail = goal.toString)
+    def timer(walker: Int, tick: Long): TraceEvent =
+      TraceEvent(entity = walkers(walker), kind = TraceEvent.Kind.Wake, reason = Some(TraceEvent.Reason.Timer), detail = s"$tick")
+    def served(walker: Int, status: MovementStatus, reason: TraceEvent.Reason): Vector[TraceEvent] =
+      Vector(
+        TraceEvent(entity = walkers(walker), kind = TraceEvent.Kind.PathServed, detail = status.toString),
+        TraceEvent(entity = walkers(walker), kind = TraceEvent.Kind.Wake, reason = Some(reason))
+      )
+
+    simulation.step(recorder)
+    simulation.step(recorder)
+
+    recorder.events shouldBe (
+      Vector(
+        queued(walker = 0, goal = Goal.ToTile(layer = Road.name, tile = TileCoordinate(x = 5, y = 2))),
+        queued(walker = 1, goal = Goal.ToEntity(depots(0))),
+        queued(walker = 2, goal = Goal.ToEntity(depots(0))),
+        queued(walker = 3, goal = Goal.ToTile(layer = Road.name, tile = TileCoordinate(x = 10, y = 2))),
+        timer(walker = 0, tick = 1L),
+        timer(walker = 1, tick = 1L)
+      ) ++
+        served(walker = 0, status = MovementStatus.Moving, reason = TraceEvent.Reason.PathReady) ++
+        served(walker = 1, status = MovementStatus.Moving, reason = TraceEvent.Reason.PathReady) ++
+        served(walker = 2, status = MovementStatus.Arrived, reason = TraceEvent.Reason.Arrived) ++
+        served(walker = 3, status = MovementStatus.Failed, reason = TraceEvent.Reason.Failed)
+    ).map(0L -> _) ++ (
+      Vector(
+        queued(walker = 0, goal = Goal.BestOf(candidates = Vector(depots(1), depots(2)), maxCost = Long.MaxValue)),
+        queued(walker = 1, goal = Goal.ToEntity(depots(1)))
+      ) ++
+        served(walker = 0, status = MovementStatus.Moving, reason = TraceEvent.Reason.PathReady) ++
+        served(walker = 1, status = MovementStatus.GoalLost, reason = TraceEvent.Reason.GoalLost)
+    ).map(1L -> _)
+  }
+
+  it should "trace without changing what walkers do, for every partition count" in {
+    (1 to 4).foreach { partitions =>
+      val recorder = TracingSpec.Recorder(TracingSpec.everyone(entities = 256))
+
+      churned(partitions = partitions, observer = recorder) shouldBe churned(partitions)
+      recorder.events.map(_._2.kind).distinct.size should be > 4
+    }
+  }
+
+  it should "find walkers by area through their chunks while they move, come, go and are restored, for every partition count" in {
+    Seq(1, 3, 4).foreach(partitions => churn(partitions)._2.walkers should be > 15)
+  }
+
   it should "require mobile entities to be located on a known layer inside the map when they are spawned" in {
     def spawned(spawn: Spawn): Simulation = create(Couriers(spawns = Vector(spawn)))
 
@@ -498,12 +575,14 @@ class SimulationPathingSpec extends AnyFlatSpec with Matchers {
     }
   }
 
-  private def churned(partitions: Int): SimulationState = {
+  private def churned(partitions: Int, observer: TickObserver = TickObserver.Silent): SimulationState = {
     val simulation = create(module = churning(), partitions = partitions)
     val random = Random(31L)
     (0 until 60).foreach { tick =>
-      churnAction(simulation = simulation, random = random, tick = tick).foreach(submit(simulation, _): Unit)
-      simulation.step()
+      churnAction(simulation = simulation, random = random, tick = tick).foreach { action =>
+        submit(simulation = simulation, action = action, observer = observer): Unit
+      }
+      simulation.step(observer)
     }
     simulation.snapshot()
   }
@@ -512,6 +591,7 @@ class SimulationPathingSpec extends AnyFlatSpec with Matchers {
     val continuous = create(module = churning(), partitions = partitions)
     var simulation = create(module = churning(), partitions = partitions)
     val random = Random(31L)
+    val areas = Random(53L)
     val served = Vector.newBuilder[MovementStatus]
     val seen = mutable.TreeSet.empty[EntityId]
     var waiting = 0
@@ -540,6 +620,27 @@ class SimulationPathingSpec extends AnyFlatSpec with Matchers {
         (servedNow ++ waitingNow).sortBy(key).take(servedNow.size) shouldBe servedNow.sortBy(key)
         (servedNow.nonEmpty || waitingNow.isEmpty) shouldBe true
         simulation.caches().spaces.head.queue shouldBe waitingNow.sortBy(key).map(_.entity)
+        (0 until 3).foreach { _ =>
+          val x = areas.nextInt(mapSize.width)
+          val y = areas.nextInt(mapSize.height)
+          val area = TileRectangle(
+            origin = TileCoordinate(x = x, y = y),
+            width = 1 + areas.nextInt(mapSize.width - x),
+            height = 1 + areas.nextInt(mapSize.height - y)
+          )
+          val (found, expected) = walkersIn(
+            simulation = simulation,
+            area = area,
+            located = after.values.toVector.collect {
+              case entry
+                  if area.contains(
+                    TileCoordinate(x = entry.location % tiles % mapSize.width, y = entry.location % tiles / mapSize.width)
+                  ) =>
+                entry.entity
+            }
+          )
+          found shouldBe expected
+        }
         servedNow.filter(_.status == MovementStatus.Moving).foreach { entry =>
           entry.path.head shouldBe entry.location
           entry.versions shouldBe keysOf(entry.path).map { found =>
@@ -601,6 +702,22 @@ class SimulationPathingSpec extends AnyFlatSpec with Matchers {
       SortedMap.from(found.result())
     }
 
+  private def walkersIn(
+    simulation: Simulation,
+    area: TileRectangle,
+    located: Vector[EntityId]
+  ): (Vector[(String, EntityId)], Vector[(String, EntityId)]) =
+    simulation.inspect(SpaceId(0)) { view =>
+      val mobile = simulation.module.entityTypes.filter(_.movement.isDefined).toVector
+      val found = mobile.flatMap { entityType =>
+        val ids = Vector.newBuilder[EntityId]
+        view.foreach(entityType, area)(ids += _)
+        ids.result().map(id => (entityType.name, id))
+      }
+      val expected = mobile.flatMap(entityType => located.filter(view.typeOf(_) eq entityType).map(id => (entityType.name, id)))
+      (found, expected)
+    }
+
   private def depotsOf(simulation: Simulation, space: SpaceId = SpaceId(0)): Vector[EntityId] =
     simulation.inspect(space) { view =>
       val found = Vector.newBuilder[EntityId]
@@ -618,10 +735,10 @@ class SimulationPathingSpec extends AnyFlatSpec with Matchers {
       }
     }
 
-  private def submit(simulation: Simulation, action: CoreAction): Outcome =
+  private def submit(simulation: Simulation, action: CoreAction, observer: TickObserver = TickObserver.Silent): Outcome =
     simulation
       .submit(
-        Seq(
+        inputs = Seq(
           InputAction(
             tick = simulation.tick,
             player = PlayerId(1),
@@ -629,7 +746,8 @@ class SimulationPathingSpec extends AnyFlatSpec with Matchers {
             space = SpaceId(0),
             payload = Payload.Core(action)
           )
-        )
+        ),
+        observer = observer
       )
       .head
       .outcome

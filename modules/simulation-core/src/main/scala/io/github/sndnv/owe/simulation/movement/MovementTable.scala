@@ -5,31 +5,35 @@ import io.github.sndnv.owe.api.entity.EntityId
 import io.github.sndnv.owe.api.movement.Goal
 import io.github.sndnv.owe.api.movement.MovementStatus
 import io.github.sndnv.owe.simulation.SimulationState
+import it.unimi.dsi.fastutil.longs.LongRBTreeSet
 
 import scala.collection.mutable
 
-final class MovementTable {
+final class MovementTable(chunks: Int, chunkOf: Int => Int) {
   private val entries: mutable.TreeMap[EntityId, SimulationState.MovementEntry] = mutable.TreeMap.empty
   private val queue: mutable.TreeSet[(Int, Long, EntityId)] = mutable.TreeSet.empty
+  private val located: Array[LongRBTreeSet] = Array.fill(chunks)(LongRBTreeSet())
 
   def locate(entity: EntityId, location: Int): Unit =
-    entries(entity) = SimulationState.MovementEntry(
-      entity = entity,
-      location = location,
-      status = MovementStatus.Idle,
-      goal = None,
-      shared = false,
-      priority = 0,
-      requested = Tick(0L),
-      target = EntityId.Empty,
-      path = Vector.empty,
-      versions = Vector.empty,
-      step = 0,
-      progress = 0,
-      walks = 0,
-      roam = None,
-      held = false,
-      denied = 0
+    store(
+      SimulationState.MovementEntry(
+        entity = entity,
+        location = location,
+        status = MovementStatus.Idle,
+        goal = None,
+        shared = false,
+        priority = 0,
+        requested = Tick(0L),
+        target = EntityId.Empty,
+        path = Vector.empty,
+        versions = Vector.empty,
+        step = 0,
+        progress = 0,
+        walks = 0,
+        roam = None,
+        held = false,
+        denied = 0
+      )
     )
 
   def contains(entity: EntityId): Boolean =
@@ -56,17 +60,20 @@ final class MovementTable {
       held = false,
       denied = 0
     )
-    entries(entity) = waiting
+    store(waiting)
     queue += keyOf(waiting)
   }
 
   def roam(entry: SimulationState.MovementEntry): Unit = {
     unqueue(entryOf(entry.entity))
-    entries(entry.entity) = entry
+    store(entry)
   }
 
   def remove(entity: EntityId): Unit =
-    entries.remove(entity).foreach(unqueue)
+    entries.remove(entity).foreach { entry =>
+      unqueue(entry)
+      located(chunkOf(entry.location)).remove(entity.value): Unit
+    }
 
   def serve(budget: Int)(
     search: SimulationState.MovementEntry => (SimulationState.MovementEntry, Int)
@@ -77,7 +84,7 @@ final class MovementTable {
       val key = queue.head
       queue -= key
       val (updated, expanded) = search(entries(key._3))
-      entries(key._3) = updated
+      store(updated)
       used += expanded
       served += key._3
     }
@@ -87,7 +94,7 @@ final class MovementTable {
   def advance(move: SimulationState.MovementEntry => Motion.Advanced): Vector[Motion.Advanced] = {
     val moved = entries.values.filter(entry => MovementTable.Walking.contains(entry.status)).toVector.map(move)
     moved.foreach { advanced =>
-      entries(advanced.entry.entity) = advanced.entry
+      store(advanced.entry)
       if (advanced.entry.status == MovementStatus.Waiting) queue += keyOf(advanced.entry)
     }
     moved
@@ -96,10 +103,13 @@ final class MovementTable {
   def locatedAt(steps: Int => Boolean): Vector[EntityId] =
     entries.values.filter(entry => steps(entry.location)).map(_.entity).toVector
 
+  def locatedIn(chunk: Int): Vector[EntityId] =
+    located(chunk).toLongArray.toVector.map(EntityId.fromValue)
+
   def lose(entity: EntityId): Unit = {
     val entry = entryOf(entity)
     unqueue(entry)
-    entries(entity) = MovementTable.halted(entry = entry, status = MovementStatus.RoadLost)
+    store(MovementTable.halted(entry = entry, status = MovementStatus.RoadLost))
   }
 
   def claim(limitOf: EntityId => Option[Int]): Vector[EntityId] = {
@@ -111,13 +121,13 @@ final class MovementTable {
       .filter((entry, _) => MovementTable.Walking.contains(entry.status) && !entry.held)
       .flatMap { (entry, limit) =>
         if (taken.add(entry.path(entry.step + 1))) {
-          entries(entry.entity) = entry.copy(held = true, denied = 0)
+          store(entry.copy(held = true, denied = 0))
           None
         } else if (entry.denied + 1 < limit) {
-          entries(entry.entity) = entry.copy(denied = entry.denied + 1)
+          store(entry.copy(denied = entry.denied + 1))
           None
         } else {
-          entries(entry.entity) = MovementTable.halted(entry = entry, status = MovementStatus.Blocked)
+          store(MovementTable.halted(entry = entry, status = MovementStatus.Blocked))
           Some(entry.entity)
         }
       }
@@ -129,11 +139,20 @@ final class MovementTable {
   def state: Vector[SimulationState.MovementEntry] =
     entries.values.toVector
 
+  def chunked: Vector[(Int, EntityId)] =
+    located.indices.toVector.flatMap(chunk => locatedIn(chunk).map(entity => (chunk, entity)))
+
   def restore(stored: Vector[SimulationState.MovementEntry]): Unit =
     stored.foreach { entry =>
-      entries(entry.entity) = entry
+      store(entry)
       if (entry.status == MovementStatus.Waiting) queue += keyOf(entry)
     }
+
+  private def store(entry: SimulationState.MovementEntry): Unit = {
+    val previous = entries.put(entry.entity, entry)
+    if (located(chunkOf(entry.location)).add(entry.entity.value))
+      previous.foreach(earlier => located(chunkOf(earlier.location)).remove(entry.entity.value): Unit)
+  }
 
   private def unqueue(entry: SimulationState.MovementEntry): Unit =
     queue -= keyOf(entry)

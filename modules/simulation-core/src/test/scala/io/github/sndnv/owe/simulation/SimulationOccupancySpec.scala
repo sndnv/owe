@@ -43,10 +43,13 @@ import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemView
 import io.github.sndnv.owe.simulation.map.MapContent
+import io.github.sndnv.owe.simulation.tick.TraceEvent
+import io.github.sndnv.owe.simulation.tick.TracingSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import scala.collection.immutable.SortedMap
+import scala.collection.immutable.SortedSet
 
 class SimulationOccupancySpec extends AnyFlatSpec with Matchers {
   import SimulationOccupancySpec.Hauler
@@ -116,6 +119,21 @@ class SimulationOccupancySpec extends AnyFlatSpec with Matchers {
     outcome(Vector(walker, climber)) shouldBe Vector(
       (on(layer = Street, x = 8, y = 2), MovementStatus.Arrived, 6L, 0L),
       (on(layer = Street, x = 7, y = 2), MovementStatus.Blocked, 0L, 10L)
+    )
+  }
+
+  it should "trace the wake of a blocked walker in the tick it is blocked" in {
+    val roads = (1 to 9).toVector.map(_ -> 2) ++ Vector(5 -> 3, 5 -> 4)
+    val climber = Spawn(kind = Kind.Porter, layer = Street, x = 5, y = 4, goal = Some(on(layer = Street, x = 9, y = 2)))
+    val walker = Spawn(kind = Kind.Porter, layer = Street, x = 3, y = 2, goal = Some(on(layer = Street, x = 8, y = 2)))
+    val simulation = create(Porters(roads = roads, spawns = Vector(walker, climber)))
+    val blocked = haulersOf(simulation)(1)
+    val recorder = TracingSpec.Recorder(SortedSet(blocked))
+    (0 until 12).foreach(_ => simulation.step(recorder))
+    val blockedAt = outcomeOf(simulation)(1)._4
+
+    recorder.events.filter(_._2.reason.contains(TraceEvent.Reason.Blocked)) shouldBe Vector(
+      (blockedAt - 1L) -> TraceEvent(entity = blocked, kind = TraceEvent.Kind.Wake, reason = Some(TraceEvent.Reason.Blocked))
     )
   }
 

@@ -48,6 +48,8 @@ final class MapStore private (val size: MapSize, val registry: LayerRegistry) {
   def touch(chunk: Int): Unit =
     versions(chunk) += 1L
 
+  def version(chunk: Int): Long = versions(chunk)
+
   def state: SimulationState.SpaceMap = {
     val positions = rowMajor
     SimulationState.SpaceMap(

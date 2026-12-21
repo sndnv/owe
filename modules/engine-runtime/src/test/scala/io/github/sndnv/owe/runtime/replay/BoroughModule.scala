@@ -40,6 +40,7 @@ import io.github.sndnv.owe.api.placement.UndoSettings
 import io.github.sndnv.owe.api.random.RandomPurpose
 import io.github.sndnv.owe.api.system.SimulationSystem
 import io.github.sndnv.owe.api.system.SystemView
+import io.github.sndnv.owe.api.text.TextRef
 
 import scala.collection.immutable.SortedMap
 import scala.collection.mutable
@@ -221,6 +222,8 @@ final class BoroughModule extends GameModule {
 object BoroughModule {
   enum Refusal extends Rejection {
     case Unaffordable
+
+    override def text: TextRef = TextRef(key = "borough.rejection.unaffordable")
   }
 
   val StartingGold: Long = 200L

@@ -77,6 +77,32 @@ class SimulationFootprintSpec extends AnyFlatSpec with Matchers {
     consistent(simulation)
   }
 
+  it should "expose its spaces, chunk versions and footprints" in {
+    val module = Warren()
+    val simulation = create(module)
+    val house = this.house(simulation = simulation, module = module, x = 15, y = 2, residents = 1, variant = 2)
+    val settler = simulation.inspect(unmapped) { view =>
+      var found = EntityId.Empty
+      view.foreach(module.Settler)(found = _)
+      found
+    }
+
+    simulation.spaces shouldBe Vector(mapped, unmapped)
+    simulation.spaceOf(house) shouldBe Some(mapped)
+    simulation.spaceOf(settler) shouldBe Some(unmapped)
+    simulation.spaceOf(EntityId.Empty) shouldBe None
+    simulation.spaceOf(EntityId.fromValue(house.value + 1000L)) shouldBe None
+    simulation.footprintOf(space = mapped, entity = house) shouldBe
+      Vector((15, 2), (16, 2), (15, 3), (16, 3)).map((x, y) => TileCoordinate(x = x, y = y))
+    (0 until mapSize.chunkCount).map(chunk => simulation.chunkVersion(space = mapped, chunk = chunk)) shouldBe
+      versionsOf(simulation)
+    versionsOf(simulation).count(_ > 0L) shouldBe 2
+    an[IllegalStateException] should be thrownBy simulation.chunkVersion(space = unmapped, chunk = 0)
+    an[IllegalStateException] should be thrownBy simulation.footprintOf(space = unmapped, entity = house)
+    an[IllegalArgumentException] should be thrownBy simulation.chunkVersion(space = SpaceId(2), chunk = 0)
+    an[IllegalArgumentException] should be thrownBy simulation.footprintOf(space = SpaceId(2), entity = house)
+  }
+
   it should "merge entities into the initiator" in {
     val module = Warren()
     val simulation = create(module)

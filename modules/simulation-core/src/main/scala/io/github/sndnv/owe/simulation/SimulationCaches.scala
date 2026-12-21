@@ -23,6 +23,7 @@ object SimulationCaches {
     junctions: Vector[(String, TileCoordinate, Vector[NetworkGraph.Link])],
     attachments: Vector[(EntityId, Vector[TileCoordinate], NetworkId)],
     members: Vector[(String, TileCoordinate, Vector[EntityId])],
-    queue: Vector[EntityId]
+    queue: Vector[EntityId],
+    walkers: Vector[(Int, EntityId)]
   )
 }

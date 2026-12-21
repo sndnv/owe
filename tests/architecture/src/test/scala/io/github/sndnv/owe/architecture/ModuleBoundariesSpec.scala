@@ -37,6 +37,24 @@ class ModuleBoundariesSpec extends AnyFlatSpec {
     onlyDependsOn(module = "runtime", allowed = Seq("runtime", "simulation", "api", "protocol")).check(classes)
   }
 
+  "The loopback transport" should "only depend on the engine runtime and the protocol" in {
+    onlyDependsOn(module = "transport.loopback", allowed = Seq("transport.loopback", "runtime", "protocol")).check(classes)
+  }
+
+  "The WebSocket transport" should "only depend on the engine runtime and the protocol" in {
+    onlyDependsOn(module = "transport.ws", allowed = Seq("transport.ws", "runtime", "protocol")).check(classes)
+  }
+
+  "Jetty" should "only be used by the WebSocket transport" in {
+    noClasses()
+      .that()
+      .resideOutsideOfPackage(s"$root.transport.ws..")
+      .should()
+      .dependOnClassesThat()
+      .resideInAPackage("org.eclipse.jetty..")
+      .check(classes)
+  }
+
   "The protocol" should "not depend on other modules" in {
     onlyDependsOn(module = "protocol", allowed = Seq("protocol")).check(classes)
   }
@@ -53,10 +71,14 @@ class ModuleBoundariesSpec extends AnyFlatSpec {
       .check(classes)
   }
 
-  "Configuration" should "only be loaded by the engine runtime" in {
+  "The app" should "only depend on the engine runtime, the simulation core, the engine API, the WebSocket transport and game modules" in {
+    onlyDependsOn(module = "app", allowed = Seq("app", "runtime", "simulation", "api", "transport.ws", "game")).check(classes)
+  }
+
+  "Configuration" should "only be loaded by the engine runtime and the app" in {
     noClasses()
       .that()
-      .resideOutsideOfPackage(s"$root.runtime..")
+      .resideOutsideOfPackages(s"$root.runtime..", s"$root.app..")
       .should()
       .dependOnClassesThat()
       .haveFullyQualifiedName("com.typesafe.config.ConfigFactory")

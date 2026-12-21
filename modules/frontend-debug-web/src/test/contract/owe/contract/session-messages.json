@@ -1,0 +1,447 @@
+{
+  "server": {
+    "welcome": {
+      "welcome": {
+        "engineSchema": 3,
+        "engineBehavior": 2,
+        "module": "testbed-transit",
+        "moduleSchema": 1,
+        "moduleBehavior": 1,
+        "player": 0,
+        "capabilities": [
+          "CAPABILITY_KIND_OBSERVE",
+          "CAPABILITY_KIND_INPUT",
+          "CAPABILITY_KIND_CONTROL",
+          "CAPABILITY_KIND_DEBUG"
+        ],
+        "tickNanos": "100000000",
+        "chunkSize": 16,
+        "spaces": [
+          { "id": 0, "width": 20, "height": 18 },
+          { "id": 1, "width": 0, "height": 0 }
+        ],
+        "entityTypes": [
+          { "name": "transit.house", "phase": "build", "placed": true, "mobile": false },
+          { "name": "transit.walker", "phase": "move", "placed": false, "mobile": true },
+          { "name": "transit.ledger", "phase": "economy", "placed": false, "mobile": false }
+        ],
+        "tileLayers": [
+          { "name": "transit.desirability", "kind": "COLUMN_KIND_INT" },
+          { "name": "transit.flooded", "kind": "COLUMN_KIND_BOOLEAN" },
+          { "name": "transit.owner", "kind": "COLUMN_KIND_ENTITY_ID" }
+        ],
+        "movementLayers": ["transit.road", "transit.wall"],
+        "actionKinds": ["transit.boost"],
+        "tick": "12",
+        "loop": { "paused": true, "speed": 100, "checkpoints": ["0", "10"] },
+        "maxRate": 30
+      }
+    },
+    "snapshotFull": {
+      "snapshot": {
+        "tick": "12",
+        "baseTick": "0",
+        "space": 0,
+        "loop": { "paused": true, "speed": 100, "checkpoints": ["0", "10"] },
+        "upserts": [
+          {
+            "id": "4294967297",
+            "type": "transit.house",
+            "placed": {
+              "x": 2,
+              "y": 3,
+              "orientation": 1,
+              "variant": 0,
+              "footprint": [
+                { "x": 2, "y": 3 },
+                { "x": 3, "y": 3 },
+                { "x": 2, "y": 4 },
+                { "x": 3, "y": 4 }
+              ],
+              "parent": "-1",
+              "faction": 1
+            }
+          },
+          {
+            "id": "8589934594",
+            "type": "transit.walker",
+            "mobile": {
+              "location": { "layer": "transit.road", "x": 5, "y": 6 },
+              "status": "Moving",
+              "segment": {
+                "from": { "layer": "transit.road", "x": 5, "y": 6 },
+                "to": { "layer": "transit.road", "x": 6, "y": 6 },
+                "start": "12",
+                "end": "16"
+              },
+              "target": "4294967297"
+            }
+          },
+          {
+            "id": "12884901891",
+            "type": "transit.walker",
+            "mobile": {
+              "location": { "layer": "transit.road", "x": 17, "y": 16 },
+              "status": "Idle",
+              "target": "-1"
+            }
+          }
+        ],
+        "removals": [],
+        "chunks": [
+          {
+            "x": 1,
+            "y": 1,
+            "version": "7",
+            "heights": [0, 1, 1, 2, 0, 0, 1, 3],
+            "layers": [
+              {
+                "name": "transit.desirability",
+                "kind": "COLUMN_KIND_INT",
+                "ints": [5, 4, 3, 2, 1, 0, -1, -2],
+                "longs": [],
+                "booleans": []
+              },
+              {
+                "name": "transit.flooded",
+                "kind": "COLUMN_KIND_BOOLEAN",
+                "ints": [],
+                "longs": [],
+                "booleans": [false, false, true, true, false, false, false, true]
+              },
+              {
+                "name": "transit.owner",
+                "kind": "COLUMN_KIND_ENTITY_ID",
+                "ints": [],
+                "longs": ["-1", "-1", "4294967297", "4294967297", "-1", "-1", "-1", "-1"],
+                "booleans": []
+              }
+            ]
+          }
+        ],
+        "summaries": [],
+        "inspected": [
+          {
+            "id": "4294967297",
+            "type": "transit.house",
+            "fields": [
+              { "name": "occupants", "kind": "COLUMN_KIND_INT", "raw": "3", "text": "3" },
+              { "name": "upkeep", "kind": "COLUMN_KIND_FIXED", "raw": "98304", "text": "1.5" },
+              { "name": "founded", "kind": "COLUMN_KIND_TICK", "raw": "4", "text": "4" },
+              { "name": "owner", "kind": "COLUMN_KIND_ENTITY_ID", "raw": "0", "text": "0" },
+              { "name": "open", "kind": "COLUMN_KIND_BOOLEAN", "raw": "1", "text": "true" },
+              { "name": "visits", "kind": "COLUMN_KIND_LONG", "raw": "123456789012", "text": "123456789012" }
+            ]
+          },
+          {
+            "id": "8589934594",
+            "type": "transit.walker",
+            "fields": [
+              { "name": "carrying", "kind": "COLUMN_KIND_INT", "raw": "2", "text": "2" }
+            ]
+          }
+        ],
+        "hud": [
+          { "text": "Tick 12", "key": "owe.hud.tick" },
+          { "text": "Paused", "key": "owe.hud.paused" }
+        ],
+        "full": true,
+        "uninspected": []
+      }
+    },
+    "snapshotDelta": {
+      "snapshot": {
+        "tick": "13",
+        "baseTick": "12",
+        "space": 0,
+        "loop": { "paused": false, "speed": 200, "checkpoints": ["0", "10"] },
+        "upserts": [
+          {
+            "id": "8589934594",
+            "type": "transit.walker",
+            "mobile": {
+              "location": { "layer": "transit.road", "x": 6, "y": 6 },
+              "status": "Moving",
+              "segment": {
+                "from": { "layer": "transit.road", "x": 6, "y": 6 },
+                "to": { "layer": "transit.wall", "x": 7, "y": 6 },
+                "start": "16",
+                "end": "20"
+              },
+              "target": "4294967297"
+            }
+          }
+        ],
+        "removals": ["12884901891"],
+        "chunks": [
+          {
+            "x": 1,
+            "y": 1,
+            "version": "8",
+            "heights": [0, 1, 1, 2, 0, 0, 1, 3],
+            "layers": [
+              {
+                "name": "transit.desirability",
+                "kind": "COLUMN_KIND_INT",
+                "ints": [6, 4, 3, 2, 1, 0, -1, -2],
+                "longs": [],
+                "booleans": []
+              },
+              {
+                "name": "transit.flooded",
+                "kind": "COLUMN_KIND_BOOLEAN",
+                "ints": [],
+                "longs": [],
+                "booleans": [false, false, true, true, false, false, false, false]
+              },
+              {
+                "name": "transit.owner",
+                "kind": "COLUMN_KIND_ENTITY_ID",
+                "ints": [],
+                "longs": ["-1", "-1", "4294967297", "4294967297", "-1", "-1", "-1", "-1"],
+                "booleans": []
+              }
+            ]
+          }
+        ],
+        "summaries": [],
+        "inspected": [
+          {
+            "id": "4294967297",
+            "type": "transit.house",
+            "fields": [
+              { "name": "occupants", "kind": "COLUMN_KIND_INT", "raw": "4", "text": "4" },
+              { "name": "upkeep", "kind": "COLUMN_KIND_FIXED", "raw": "98304", "text": "1.5" },
+              { "name": "founded", "kind": "COLUMN_KIND_TICK", "raw": "4", "text": "4" },
+              { "name": "owner", "kind": "COLUMN_KIND_ENTITY_ID", "raw": "0", "text": "0" },
+              { "name": "open", "kind": "COLUMN_KIND_BOOLEAN", "raw": "0", "text": "false" },
+              { "name": "visits", "kind": "COLUMN_KIND_LONG", "raw": "123456789013", "text": "123456789013" }
+            ]
+          }
+        ],
+        "hud": [
+          { "text": "Tick 13", "key": "owe.hud.tick" },
+          { "text": "Running at 200%", "key": "owe.hud.running" }
+        ],
+        "full": false,
+        "uninspected": ["8589934594"]
+      }
+    },
+    "snapshotSummaries": {
+      "snapshot": {
+        "tick": "14",
+        "baseTick": "0",
+        "space": 0,
+        "loop": { "paused": false, "speed": 200, "checkpoints": ["0", "10"] },
+        "upserts": [],
+        "removals": [],
+        "chunks": [],
+        "summaries": [
+          { "x": 0, "y": 0, "placed": 3, "walkers": 2 },
+          { "x": 1, "y": 1, "placed": 0, "walkers": 1 }
+        ],
+        "inspected": [],
+        "hud": [],
+        "full": true,
+        "uninspected": []
+      }
+    },
+    "inputAccepted": {
+      "inputOutcome": { "sequence": "1", "accepted": {} }
+    },
+    "inputPartial": {
+      "inputOutcome": { "sequence": "2", "partial": { "skipped": [{ "x": 4, "y": 4 }] } }
+    },
+    "inputRejected": {
+      "inputOutcome": {
+        "sequence": "3",
+        "rejected": { "reason": { "text": "This space has no map", "key": "owe.rejection.no-map" } }
+      }
+    },
+    "probePlacing": {
+      "probeOutcome": {
+        "sequence": "1",
+        "placing": {
+          "placements": [
+            {
+              "type": "transit.house",
+              "x": 2,
+              "y": 3,
+              "orientation": 1,
+              "variant": 0,
+              "footprint": [
+                { "x": 2, "y": 3 },
+                { "x": 3, "y": 3 },
+                { "x": 2, "y": 4 },
+                { "x": 3, "y": 4 }
+              ]
+            }
+          ],
+          "skipped": [
+            {
+              "tile": { "x": 9, "y": 9 },
+              "reason": { "text": "The tile is blocked by water", "key": "owe.rejection.placement-blocked" }
+            }
+          ],
+          "price": "25"
+        }
+      }
+    },
+    "probeDemolishing": {
+      "probeOutcome": {
+        "sequence": "2",
+        "demolishing": { "entities": ["4294967297"], "price": "5" }
+      }
+    },
+    "probeUndoing": {
+      "probeOutcome": {
+        "sequence": "3",
+        "undoing": { "removing": ["4294967297"], "restoring": [], "price": "0" }
+      }
+    },
+    "probeRejected": {
+      "probeOutcome": {
+        "sequence": "4",
+        "rejected": { "reason": { "text": "This space has no map", "key": "owe.rejection.no-map" } }
+      }
+    },
+    "traceEvents": {
+      "traceEvents": {
+        "tick": "13",
+        "events": [
+          {
+            "entity": "8589934594",
+            "kind": "TRACE_KIND_WAKE",
+            "other": "-1",
+            "reason": "WAKE_REASON_KIND_ARRIVED",
+            "detail": ""
+          },
+          {
+            "entity": "8589934594",
+            "kind": "TRACE_KIND_MESSAGE_IN",
+            "other": "4294967297",
+            "reason": "WAKE_REASON_KIND_UNSPECIFIED",
+            "detail": "Delivery(3)"
+          }
+        ]
+      }
+    },
+    "perf": {
+      "perf": {
+        "tick": "13",
+        "ticks": 2,
+        "inputNanos": "1500",
+        "stepNanos": "250000",
+        "stages": [
+          { "space": 0, "stage": "systems", "count": 2, "totalNanos": "200000", "maxNanos": "120000" },
+          { "space": 0, "stage": "movement", "count": 2, "totalNanos": "40000", "maxNanos": "30000" }
+        ]
+      }
+    },
+    "controlCheckpoint": {
+      "controlOutcome": { "checkpoint": { "tick": "13" } }
+    },
+    "controlReplayed": {
+      "controlOutcome": { "replayed": { "tick": "10" } }
+    },
+    "controlChecksums": {
+      "controlOutcome": {
+        "checksums": {
+          "tick": "13",
+          "values": [
+            { "subsystem": "entities", "value": "-4211" },
+            { "subsystem": "map", "value": "981" }
+          ]
+        }
+      }
+    },
+    "controlRejected": {
+      "controlOutcome": {
+        "rejected": { "reason": { "text": "Checkpoints are disabled", "key": "owe.loop.checkpoints-disabled" } }
+      }
+    },
+    "failure": {
+      "failure": {
+        "reason": { "text": "The request is invalid", "key": "owe.session.invalid-request" },
+        "fatal": false
+      }
+    }
+  },
+  "client": {
+    "hello": { "hello": { "language": "en" } },
+    "subscribe": {
+      "subscribe": {
+        "space": 0,
+        "viewport": { "x": -16, "y": 0, "width": 48, "height": 32 },
+        "overlays": ["transit.desirability"],
+        "detail": "DETAIL_KIND_TILES",
+        "rate": 10
+      }
+    },
+    "ack": { "ack": { "tick": "13" } },
+    "inputPlace": {
+      "input": {
+        "sequence": "1",
+        "space": 0,
+        "core": { "place": { "type": "transit.house", "x": 2, "y": 3, "orientation": 1 } }
+      }
+    },
+    "inputPlaceInSlot": {
+      "input": {
+        "sequence": "2",
+        "space": 0,
+        "core": { "place": { "type": "transit.house", "x": 0, "y": 0, "slot": { "parent": "4294967297", "index": 2 } } }
+      }
+    },
+    "inputDemolish": {
+      "input": {
+        "sequence": "3",
+        "space": 0,
+        "core": { "demolish": { "x": 2, "y": 3, "width": 2, "height": 2 } }
+      }
+    },
+    "inputPlaceLine": {
+      "input": {
+        "sequence": "4",
+        "space": 0,
+        "core": { "placeLine": { "type": "transit.road", "fromX": 0, "fromY": 0, "toX": 5, "toY": 3, "routing": 1 } }
+      }
+    },
+    "inputPlaceArea": {
+      "input": {
+        "sequence": "5",
+        "space": 0,
+        "core": { "placeArea": { "type": "transit.road", "x": 1, "y": 1, "width": 3, "height": 2 } }
+      }
+    },
+    "inputUndo": {
+      "input": { "sequence": "6", "space": 0, "core": { "undo": { "sequence": "1" } } }
+    },
+    "inputModule": {
+      "input": {
+        "sequence": "7",
+        "space": 0,
+        "module": { "kind": "transit.boost", "target": "4294967297", "body": "AQID" }
+      }
+    },
+    "inputModuleWithoutTarget": {
+      "input": { "sequence": "8", "space": 1, "module": { "kind": "transit.boost", "body": "" } }
+    },
+    "probe": {
+      "probe": {
+        "sequence": "1",
+        "space": 0,
+        "action": { "place": { "type": "transit.house", "x": 2, "y": 3, "orientation": 1 } }
+      }
+    },
+    "inspect": { "inspect": { "entities": ["4294967297", "8589934594"] } },
+    "trace": { "trace": { "entities": ["8589934594"] } },
+    "pause": { "control": { "pause": {} } },
+    "resume": { "control": { "resume": {} } },
+    "step": { "control": { "step": { "ticks": 5 } } },
+    "speed": { "control": { "speed": { "percent": 200 } } },
+    "checkpoint": { "control": { "checkpoint": {} } },
+    "replayFrom": { "control": { "replayFrom": { "tick": "10" } } },
+    "checksums": { "control": { "checksums": {} } }
+  }
+}

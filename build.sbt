@@ -1,5 +1,9 @@
 import sbt.Keys.*
 
+import scala.sys.process.Process
+import scala.sys.process.ProcessLogger
+import scala.util.Try
+
 lazy val projectName = "owe"
 
 lazy val projectOrganization = "io.github.sndnv"
@@ -23,8 +27,14 @@ lazy val versions = (
   commonsRng = "1.7",
   fastutil = "8.5.19",
   typesafeConfig = "1.4.10",
+  jetty = "12.1.16",
+  slf4j = "2.0.20",
+  nodeImage = "docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33",
   jdk = "25"
 )
+
+@transient
+lazy val nodeTest = taskKey[Unit]("Runs the debug client's tests with Node in a container")
 
 lazy val root = Project(id = projectName, base = file("."))
   .aggregate(
@@ -87,14 +97,23 @@ lazy val protocol = Project(id = "protocol", base = file("./modules/protocol"))
       scalapb.gen(flatPackage = true) -> (Compile / sourceManaged).value / "scalapb"
     ),
     scalacOptions += "-Wconf:src=.*/src_managed/.*:s",
-    coverageExcludedFiles := ".*/src_managed/.*"
+    coverageExcludedFiles := ".*/src_managed/.*",
+    Test / unmanagedResourceDirectories += (frontendDebugWeb / baseDirectory).value / "src" / "test" / "contract"
   )
 
 lazy val transportLoopback = Project(id = "transport-loopback", base = file("./modules/transport-loopback"))
   .settings(commonSettings)
+  .dependsOn(engineRuntime, gameTestbed % Test)
 
 lazy val transportWs = Project(id = "transport-ws", base = file("./modules/transport-ws"))
   .settings(commonSettings)
+  .settings(
+    libraryDependencies ++= Seq(
+      "org.eclipse.jetty"           % "jetty-server"                 % versions.jetty,
+      "org.eclipse.jetty.websocket" % "jetty-websocket-jetty-server" % versions.jetty
+    )
+  )
+  .dependsOn(engineRuntime, gameTestbed % Test)
 
 lazy val assetCodecs = Project(id = "asset-codecs", base = file("./modules/asset-codecs"))
   .settings(commonSettings)
@@ -121,11 +140,45 @@ lazy val frontendDebugWeb = Project(id = "frontend-debug-web", base = file("./mo
   .settings(
     autoScalaLibrary := false,
     crossPaths       := false,
-    coverageEnabled  := false
+    coverageEnabled  := false,
+    nodeTest         := {
+      val log     = streams.value.log
+      val tested  = Seq("protocol", "replica", "camera", "client")
+      val command = Seq(
+        "podman",
+        "run",
+        "--rm",
+        "--network=none",
+        "-v",
+        s"${baseDirectory.value.getAbsolutePath}:/client:ro",
+        "-w",
+        "/client",
+        versions.nodeImage,
+        "node",
+        "--test",
+        "--experimental-test-coverage",
+        "--test-coverage-lines=100",
+        "--test-coverage-branches=100",
+        "--test-coverage-functions=100"
+      ) ++ tested.map(name => s"--test-coverage-include=src/main/resources/owe/debug/$name.js") :+ "src/test/js/**/*.test.js"
+      val exit    = Try(Process(command).!(ProcessLogger(line => log.info(line), line => log.warn(line)))).fold(
+        error => throw new MessageOnlyException(s"Podman could not be started [${error.getMessage}]"),
+        code => code
+      )
+      if (exit != 0) throw new MessageOnlyException(s"Node tests failed with exit code [$exit]")
+    }
   )
 
 lazy val app = Project(id = "app", base = file("./modules/app"))
   .settings(commonSettings)
+  .settings(
+    libraryDependencies ++= Seq(
+      "org.slf4j" % "slf4j-jdk14" % versions.slf4j % Runtime
+    ),
+    run / fork          := true,
+    run / baseDirectory := (ThisBuild / baseDirectory).value
+  )
+  .dependsOn(engineRuntime, transportWs, gameTestbed, frontendDebugWeb)
 
 lazy val bench = Project(id = "bench", base = file("./bench"))
   .settings(commonSettings)
@@ -133,7 +186,7 @@ lazy val bench = Project(id = "bench", base = file("./bench"))
     coverageEnabled        := false,
     licenseCheckExclusions := { case DepModuleInfo("org.openjdk.jmh", _, _) => true }
   )
-  .dependsOn(gameTestbed, simulationCore)
+  .dependsOn(gameTestbed, simulationCore, engineRuntime)
   .enablePlugins(JmhPlugin)
 
 lazy val determinismLint = Project(id = "determinism-lint", base = file("./tools/determinism-lint"))
@@ -219,7 +272,7 @@ lazy val commonSettings = Seq(
 addCommandAlias(
   name = "qa",
   value =
-    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
+    "; clean; scalafmtSbtCheck; scalafmtCheckAll; licenseCheck; frontend-debug-web/nodeTest; coverage; testFull; coverageReport; coverageAggregate; bench/Jmh/compile"
 )
 
 addCommandAlias(

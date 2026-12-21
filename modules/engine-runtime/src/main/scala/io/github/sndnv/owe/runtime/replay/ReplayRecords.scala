@@ -13,16 +13,16 @@ import io.github.sndnv.owe.api.input.Routing
 import io.github.sndnv.owe.api.map.Orientation
 import io.github.sndnv.owe.api.map.TileCoordinate
 import io.github.sndnv.owe.api.map.TileRectangle
+import io.github.sndnv.owe.protocol.input.CorePayload
+import io.github.sndnv.owe.protocol.input.DemolishAction
+import io.github.sndnv.owe.protocol.input.ModulePayload
+import io.github.sndnv.owe.protocol.input.PlaceAction
+import io.github.sndnv.owe.protocol.input.PlaceAreaAction
+import io.github.sndnv.owe.protocol.input.PlaceLineAction
+import io.github.sndnv.owe.protocol.input.SlotRecord
+import io.github.sndnv.owe.protocol.input.UndoAction
 import io.github.sndnv.owe.protocol.replay.ChecksumRecord
-import io.github.sndnv.owe.protocol.replay.CorePayload
-import io.github.sndnv.owe.protocol.replay.DemolishAction
 import io.github.sndnv.owe.protocol.replay.InputRecord
-import io.github.sndnv.owe.protocol.replay.ModulePayload
-import io.github.sndnv.owe.protocol.replay.PlaceAction
-import io.github.sndnv.owe.protocol.replay.PlaceAreaAction
-import io.github.sndnv.owe.protocol.replay.PlaceLineAction
-import io.github.sndnv.owe.protocol.replay.SlotRecord
-import io.github.sndnv.owe.protocol.replay.UndoAction
 import io.github.sndnv.owe.runtime.verification.Checksums
 
 import scala.collection.immutable.SortedMap
@@ -93,41 +93,11 @@ private[runtime] object ReplayRecords {
   def toAction(tick: Tick, record: InputRecord): InputAction =
     record.payload match {
       case InputRecord.Payload.Core(core) =>
-        val action = core.action match {
-          case CorePayload.Action.Place(place) =>
-            CoreAction.Place(
-              entityType = place.`type`,
-              origin = TileCoordinate(x = place.x, y = place.y),
-              orientation = place.orientation.map(Orientation.fromValue),
-              slot = place.slot.map(slot => CoreAction.Slot(EntityId.fromValue(slot.parent), slot.index))
-            )
-          case CorePayload.Action.PlaceLine(line) =>
-            CoreAction.PlaceLine(
-              entityType = line.`type`,
-              from = TileCoordinate(x = line.fromX, y = line.fromY),
-              to = TileCoordinate(x = line.toX, y = line.toY),
-              routing = Routing.fromValue(line.routing)
-            )
-          case CorePayload.Action.PlaceArea(area) =>
-            CoreAction.PlaceArea(
-              entityType = area.`type`,
-              area = TileRectangle(origin = TileCoordinate(x = area.x, y = area.y), width = area.width, height = area.height)
-            )
-          case CorePayload.Action.Demolish(demolish) =>
-            CoreAction.Demolish(
-              TileRectangle(
-                origin = TileCoordinate(x = demolish.x, y = demolish.y),
-                width = demolish.width,
-                height = demolish.height
-              )
-            )
-          case CorePayload.Action.Undo(undo) =>
-            CoreAction.Undo(undo.sequence)
-          case CorePayload.Action.Empty =>
-            throw IllegalArgumentException(
-              s"Input [${record.player}/${record.sequence}] at tick [${tick.value}] has no core action"
-            )
-        }
+        val action = toCoreAction(core).getOrElse(
+          throw IllegalArgumentException(
+            s"Input [${record.player}/${record.sequence}] at tick [${tick.value}] has no core action"
+          )
+        )
         InputAction(
           tick = tick,
           player = PlayerId(record.player),
@@ -149,6 +119,49 @@ private[runtime] object ReplayRecords {
         )
       case InputRecord.Payload.Empty =>
         throw IllegalArgumentException(s"Input [${record.player}/${record.sequence}] at tick [${tick.value}] has no payload")
+    }
+
+  def toCoreAction(core: CorePayload): Option[CoreAction] =
+    core.action match {
+      case CorePayload.Action.Place(place) =>
+        Some(
+          CoreAction.Place(
+            entityType = place.`type`,
+            origin = TileCoordinate(x = place.x, y = place.y),
+            orientation = place.orientation.map(Orientation.fromValue),
+            slot = place.slot.map(slot => CoreAction.Slot(EntityId.fromValue(slot.parent), slot.index))
+          )
+        )
+      case CorePayload.Action.PlaceLine(line) =>
+        Some(
+          CoreAction.PlaceLine(
+            entityType = line.`type`,
+            from = TileCoordinate(x = line.fromX, y = line.fromY),
+            to = TileCoordinate(x = line.toX, y = line.toY),
+            routing = Routing.fromValue(line.routing)
+          )
+        )
+      case CorePayload.Action.PlaceArea(area) =>
+        Some(
+          CoreAction.PlaceArea(
+            entityType = area.`type`,
+            area = TileRectangle(origin = TileCoordinate(x = area.x, y = area.y), width = area.width, height = area.height)
+          )
+        )
+      case CorePayload.Action.Demolish(demolish) =>
+        Some(
+          CoreAction.Demolish(
+            TileRectangle(
+              origin = TileCoordinate(x = demolish.x, y = demolish.y),
+              width = demolish.width,
+              height = demolish.height
+            )
+          )
+        )
+      case CorePayload.Action.Undo(undo) =>
+        Some(CoreAction.Undo(undo.sequence))
+      case CorePayload.Action.Empty =>
+        None
     }
 
   def toChecksums(subsystems: Seq[String], record: ChecksumRecord): Checksums = {

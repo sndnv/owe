@@ -181,7 +181,8 @@ class SpaceTilesSpec extends AnyFlatSpec with Matchers {
       junctions = Vector.empty,
       attachments = Vector.empty,
       members = Vector.empty,
-      queue = Vector.empty
+      queue = Vector.empty,
+      walkers = Vector.empty
     )
   }
 
